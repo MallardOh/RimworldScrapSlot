@@ -33,6 +33,7 @@ namespace ScrapSlot.Core
         public float PityGauge { get; set; }
         public int TotalSpinsExecuted { get; set; }
         public int TotalJackpotsWon { get; set; }
+        public string LastJackpotItemLabel { get; set; } = string.Empty;
 
         public float WeaponTagWeight { get; set; }
         public float ApparelTagWeight { get; set; }

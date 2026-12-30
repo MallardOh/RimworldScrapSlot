@@ -54,22 +54,31 @@
   <!-- 슬롯 UI -->
   <ScrapSlot_UI_Title>고물 재조합기 (3×1 슬롯)</ScrapSlot_UI_Title>
   <ScrapSlot_UI_Spin1>1회 스핀</ScrapSlot_UI_Spin1>
-  <ScrapSlot_UI_Stop>정지! ({0}/3 릴 · Space)</ScrapSlot_UI_Stop>
+  <ScrapSlot_UI_SpinBet>{0}× 배율 스핀</ScrapSlot_UI_SpinBet>
+  <ScrapSlot_UI_GuaranteedPrism>★ 확정 프리즘! ★</ScrapSlot_UI_GuaranteedPrism>
+  <ScrapSlot_UI_BetLever>베팅 배율:</ScrapSlot_UI_BetLever>
+  <ScrapSlot_UI_Pity1xNote>천장 100% · 1× 고정</ScrapSlot_UI_Pity1xNote>
+  <ScrapSlot_UI_PityReset>초기화!</ScrapSlot_UI_PityReset>
   <ScrapSlot_UI_NotEnoughCharge>스핀 게이지가 100%(1회) 이상 필요합니다.</ScrapSlot_UI_NotEnoughCharge>
   <ScrapSlot_UI_Close>닫기</ScrapSlot_UI_Close>
-  <ScrapSlot_UI_NearMiss>니어 미스! 정지! (Space)</ScrapSlot_UI_NearMiss>
+  <ScrapSlot_UI_NearMiss>니어 미스!</ScrapSlot_UI_NearMiss>
   <ScrapSlot_UI_Tier_Miss>꽝</ScrapSlot_UI_Tier_Miss>
   <ScrapSlot_UI_Tier_Supply>실용 보급</ScrapSlot_UI_Tier_Supply>
   <ScrapSlot_UI_Tier_Rare>전술 희귀</ScrapSlot_UI_Tier_Rare>
   <ScrapSlot_UI_Tier_Prism>프리즘 잭팟!</ScrapSlot_UI_Tier_Prism>
   <ScrapSlot_UI_WinLine>{0} → {1}</ScrapSlot_UI_WinLine>
+  <ScrapSlot_UI_WinLineBundle>{0} → {1} (+ 보너스 {2}개)</ScrapSlot_UI_WinLineBundle>
   <ScrapSlot_UI_Miss_NoPrism>꽝 · 3칸 불일치 (천장 +{0}%)</ScrapSlot_UI_Miss_NoPrism>
   <ScrapSlot_UI_Miss_OnePrism>꽝 · 프리즘 1칸 포함 (천장 +{0}%)</ScrapSlot_UI_Miss_OnePrism>
   <ScrapSlot_UI_Miss_NormalNear>니어 미스! 일반 2칸 일치 (천장 +{0}%)</ScrapSlot_UI_Miss_NormalNear>
   <ScrapSlot_UI_Miss_PrismNear>초아쉬운 니어 미스! 프리즘 2칸 일치! (천장 +{0}%)</ScrapSlot_UI_Miss_PrismNear>
   <ScrapSlot_UI_JackpotBigBanner>★ 프리즘 잭팟! {0} ★</ScrapSlot_UI_JackpotBigBanner>
+  <ScrapSlot_UI_JackpotBigBannerBundle>★ 프리즘 잭팟! {0} + 보너스 {1}개 ★</ScrapSlot_UI_JackpotBigBannerBundle>
   <ScrapSlot_UI_DefaultPrismReward>프리즘 보상</ScrapSlot_UI_DefaultPrismReward>
+  <ScrapSlot_UI_MiniStats>누적 스핀: {0}회 | 잭팟: {1}회 | 최근 대박: {2}</ScrapSlot_UI_MiniStats>
+  <ScrapSlot_UI_StatsNone>없음</ScrapSlot_UI_StatsNone>
   <ScrapSlot_Jackpot_Banner>프리즘 잭팟! {0} 획득!</ScrapSlot_Jackpot_Banner>
+  <ScrapSlot_Jackpot_BannerBundle>프리즘 잭팟! {0} 외 보너스 {1}개 획득!</ScrapSlot_Jackpot_BannerBundle>
 
   <!-- 릴 심볼 이름 -->
   <ScrapSlot_Sym_Scrap>고물</ScrapSlot_Sym_Scrap>

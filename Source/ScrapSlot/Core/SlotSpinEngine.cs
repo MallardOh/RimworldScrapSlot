@@ -26,60 +26,78 @@ namespace ScrapSlot.Core
         PrismNearMiss = 4
     }
 
+    public sealed class RewardDropItem
+    {
+        public RewardDefCandidate RewardDef { get; set; }
+        public int StackCount { get; set; } = 1;
+        public ScrapItemQuality ForcedQuality { get; set; } = ScrapItemQuality.None;
+        public float EstimatedMarketValue { get; set; }
+    }
+
     public sealed class SpinOutcome
     {
         public SlotRewardTier Tier { get; set; }
+        public int BetMultiplier { get; set; } = 1;
         public bool WasPityTriggered { get; set; }
         public bool TriggersNearMissTension { get; set; }
         public ReelSymbolKind[] Reels { get; set; } = new ReelSymbolKind[3];
         /// <summary>
-        /// For winning outcomes (Supply / Rare / Prism), all 3 entries hold the exact RewardDef.DefName
-        /// so the 3 stopped reels display the actual dropped item's icon. Null entries for Miss.
+        /// For winning outcomes (Supply / Rare / Prism), all 3 entries hold the exact main RewardDef.DefName
+        /// so the 3 stopped reels display the actual dropped main item's icon. Null entries for Miss.
         /// </summary>
         public string[] ReelRewardDefNames { get; set; } = new string[3];
         public MissPityCategory MissCategory { get; set; } = MissPityCategory.None;
         public RewardDefCandidate RewardDef { get; set; }
         public int StackCount { get; set; }
         public ScrapItemQuality ForcedQuality { get; set; } = ScrapItemQuality.None;
+        /// <summary>
+        /// Additional bundle items (e.g. Prism Jackpot 1~2 bonus rare/high-tier items, or 3x/5x bet extras).
+        /// </summary>
+        public List<RewardDropItem> BonusDrops { get; } = new List<RewardDropItem>();
+        public int TotalDropCount => (RewardDef != null ? 1 : 0) + BonusDrops.Count;
         public float EstimatedMarketValue { get; set; }
         public float PityDelta { get; set; }
         public float PityAfter { get; set; }
     }
 
     /// <summary>
-    /// 3x1 single-line slot engine with 4-tier probabilities, 4-bracket randomized pity gain on Miss,
-    /// recalibrated 40-60% EV compression (default 1,000 silver/spin), dominant tag x2 weighting,
-    /// and deterministic pity guarantee at 100%.
+    /// 3x1 single-line slot engine with 4-tier probabilities (natural Prism 3.8%),
+    /// Prism Jackpot 2-3 item bundle drops, 1x/3x/5x bet lever with 100% pity over-spend guard,
+    /// 4-bracket randomized pity gain on Miss, and recalibrated 40-60% EV compression.
     /// </summary>
     public static class SlotSpinEngine
     {
-        public const double ProbMiss = 0.45;
-        public const double ProbSupply = 0.35;
-        public const double ProbRare = 0.16;
-        public const double ProbPrism = 0.04;
+        public const double ProbMiss = 0.452;
+        public const double ProbSupply = 0.350;
+        public const double ProbRare = 0.160;
+        public const double ProbPrism = 0.038;
 
         /// <summary>
-        /// Recalibrated EV target multipliers for the 1,000 silver default spin cost and 4-bracket randomized pity
-        /// (~9.02% avg pity/miss -> ~6.1% effective Prism rate):
-        /// - Supply: 0.92 * TargetEV (scales cleanly via stack count; ~15.8% realized EV at 0.50 compression)
-        /// - Rare:   1.65 * TargetEV pre-quality (~13.5% realized EV at 0.50 compression)
-        /// - Prism:  4.50 * TargetEV pre-quality (~18.0% realized EV at 0.50 compression)
-        /// Combined realized EV stays squarely within 40%-60% across all compression settings (40%-60%).
+        /// Recalibrated EV target multipliers for 1,000 silver/spin default, 4-bracket pity,
+        /// and 2-3 item Prism Jackpot bundle drops.
         /// </summary>
-        public const float SupplyTargetMultiplier = 0.92f;
-        public const float RareTargetMultiplier = 1.65f;
-        public const float PrismTargetMultiplier = 4.50f;
+        public const float SupplyTargetMultiplier = 0.80f;
+        public const float RareTargetMultiplier = 1.45f;
+        public const float PrismTargetMultiplier = 3.55f;
 
         public const float QualityMultExcellent = 1.20f;
         public const float QualityMultMasterwork = 1.45f;
         public const float QualityMultLegendary = 1.85f;
         public const float AvgRareQualityMult = 0.70f * QualityMultExcellent + 0.30f * QualityMultMasterwork; // 1.275
 
+        public static int NormalizeBetMultiplier(int requested)
+        {
+            if (requested >= 5) return 5;
+            if (requested >= 3) return 3;
+            return 1;
+        }
+
         public static SpinOutcome ResolveSingleSpin(
             SpinGaugeAndTagTracker tracker,
             DynamicRewardPool pool,
             ScrapSlotConfig config,
-            Random rng)
+            Random rng,
+            int betMultiplier = 1)
         {
             if (tracker == null || pool == null || config == null)
                 throw new ArgumentNullException("Spin dependencies cannot be null.");
@@ -87,20 +105,20 @@ namespace ScrapSlot.Core
             rng ??= new Random();
             config.Clamp();
 
-            if (!tracker.TryConsumeSpins(1))
+            bool pityGuaranteed = tracker.PityGauge >= 0.9999f;
+            // Guard: when pity is already 100% guaranteed, consume strictly 1 spin so 3x/5x spins are never wasted.
+            int effectiveBet = pityGuaranteed ? 1 : NormalizeBetMultiplier(betMultiplier);
+
+            if (!tracker.TryConsumeSpins(effectiveBet))
                 return null;
 
             float targetEv = config.MarketValuePerSpin * config.ExpectedValueCompression;
             var tagMultipliers = tracker.GetRewardCategoryMultipliers();
 
-            // Determine tier (max 1 RNG layer + deterministic pity override)
             SlotRewardTier tier;
-            bool pityTriggered = false;
-
-            if (tracker.PityGauge >= 0.9999f)
+            if (pityGuaranteed)
             {
                 tier = SlotRewardTier.PrismJackpot;
-                pityTriggered = true;
             }
             else
             {
@@ -118,7 +136,8 @@ namespace ScrapSlot.Core
             var outcome = new SpinOutcome
             {
                 Tier = tier,
-                WasPityTriggered = pityTriggered
+                BetMultiplier = effectiveBet,
+                WasPityTriggered = pityGuaranteed
             };
 
             switch (tier)
@@ -126,23 +145,24 @@ namespace ScrapSlot.Core
                 case SlotRewardTier.Miss:
                     PopulateMissReels(outcome, rng);
                     outcome.MissCategory = ClassifyMissReels(outcome.Reels);
-                    float pityDelta = RollPityDeltaForMissCategory(outcome.MissCategory, rng);
-                    tracker.AddPity(pityDelta);
-                    outcome.PityDelta = pityDelta;
+                    float basePityDelta = RollPityDeltaForMissCategory(outcome.MissCategory, rng);
+                    float scaledPityDelta = Math.Min(1f, basePityDelta * effectiveBet);
+                    tracker.AddPity(scaledPityDelta);
+                    outcome.PityDelta = scaledPityDelta;
                     outcome.PityAfter = tracker.PityGauge;
                     outcome.ReelRewardDefNames = new string[3];
                     break;
 
                 case SlotRewardTier.PracticalSupply:
                     outcome.PityAfter = tracker.PityGauge;
-                    ResolveSupplyReward(outcome, pool, targetEv, rng);
+                    ResolveSupplyReward(outcome, pool, targetEv, effectiveBet, rng);
                     outcome.Reels = new[] { ReelSymbolKind.Supply, ReelSymbolKind.Supply, ReelSymbolKind.Supply };
                     PopulateWinningReelDefNames(outcome);
                     break;
 
                 case SlotRewardTier.TacticalRare:
                     outcome.PityAfter = tracker.PityGauge;
-                    ResolveRareReward(outcome, pool, targetEv, tagMultipliers, rng);
+                    ResolveRareReward(outcome, pool, targetEv, effectiveBet, tagMultipliers, rng);
                     var rareSym = CategoryToRareSymbol(outcome.RewardDef?.TagCategory ?? ScrapTagCategory.Weapon);
                     outcome.Reels = new[] { rareSym, rareSym, rareSym };
                     PopulateWinningReelDefNames(outcome);
@@ -152,7 +172,7 @@ namespace ScrapSlot.Core
                 case SlotRewardTier.PrismJackpot:
                     tracker.ResetPity();
                     outcome.PityAfter = tracker.PityGauge;
-                    ResolvePrismReward(outcome, pool, targetEv, tagMultipliers, rng);
+                    ResolvePrismBundleReward(outcome, pool, targetEv, effectiveBet, tagMultipliers, rng);
                     outcome.Reels = new[] { ReelSymbolKind.Prism, ReelSymbolKind.Prism, ReelSymbolKind.Prism };
                     PopulateWinningReelDefNames(outcome);
                     outcome.TriggersNearMissTension = true;
@@ -168,9 +188,6 @@ namespace ScrapSlot.Core
             outcome.ReelRewardDefNames = new[] { defName, defName, defName };
         }
 
-        /// <summary>
-        /// Classifies a non-winning 3-reel combination into one of the 4 pity brackets.
-        /// </summary>
         public static MissPityCategory ClassifyMissReels(ReelSymbolKind[] reels)
         {
             if (reels == null || reels.Length < 3)
@@ -197,13 +214,6 @@ namespace ScrapSlot.Core
             return MissPityCategory.AllDifferentNoPrism;
         }
 
-        /// <summary>
-        /// Rolls the randomized pity gauge gain matching the exact 4-tier rule:
-        /// - All different, 0 Prism: +4% ~ +7%
-        /// - All different, 1 Prism: +7% ~ +10%
-        /// - Normal 2-match Near-Miss: +10% ~ +15%
-        /// - Prism 2-match Near-Miss: +18% ~ +25%
-        /// </summary>
         public static float RollPityDeltaForMissCategory(MissPityCategory category, Random rng)
         {
             rng ??= new Random();
@@ -220,11 +230,6 @@ namespace ScrapSlot.Core
 
         private static void PopulateMissReels(SpinOutcome outcome, Random rng)
         {
-            // 4 distinct miss reel patterns matching the 4 pity tiers (never 3-of-a-kind):
-            // 10% Prism Near-Miss (2 Prism + 1 Scrap)
-            // 18% Normal Near-Miss (2 matching non-Prism + 1 different non-Prism)
-            // 22% All different with 1 Prism
-            // 50% All different with 0 Prism
             double roll = rng.NextDouble();
             if (roll < 0.10)
             {
@@ -259,7 +264,6 @@ namespace ScrapSlot.Core
             else
             {
                 ReelSymbolKind[] nonPrism = { ReelSymbolKind.Scrap, ReelSymbolKind.Supply, ReelSymbolKind.RareWeapon, ReelSymbolKind.RareApparel, ReelSymbolKind.RareTech };
-                // Fisher-Yates pick 3 distinct non-Prism symbols
                 for (int i = 0; i < 3; i++)
                 {
                     int swap = rng.Next(i, nonPrism.Length);
@@ -272,12 +276,10 @@ namespace ScrapSlot.Core
             }
         }
 
-        private static void ResolveSupplyReward(SpinOutcome outcome, DynamicRewardPool pool, float targetEv, Random rng)
+        private static RewardDropItem RollSingleSupplyDrop(DynamicRewardPool pool, float budget, Random rng)
         {
             if (pool.PracticalSupplies.Count == 0)
-                return;
-
-            float budget = Math.Max(20f, targetEv * SupplyTargetMultiplier);
+                return null;
 
             double totalWeight = 0;
             var weights = new double[pool.PracticalSupplies.Count];
@@ -312,26 +314,70 @@ namespace ScrapSlot.Core
             }
 
             var picked = pool.PracticalSupplies[chosenIdx];
-            outcome.RewardDef = picked;
-            outcome.StackCount = stacks[chosenIdx];
-            outcome.ForcedQuality = ScrapItemQuality.None;
-            outcome.EstimatedMarketValue = picked.BaseMarketValue * stacks[chosenIdx];
+            return new RewardDropItem
+            {
+                RewardDef = picked,
+                StackCount = stacks[chosenIdx],
+                ForcedQuality = ScrapItemQuality.None,
+                EstimatedMarketValue = picked.BaseMarketValue * stacks[chosenIdx]
+            };
         }
 
-        private static void ResolveRareReward(
+        private static void ResolveSupplyReward(
             SpinOutcome outcome,
             DynamicRewardPool pool,
             float targetEv,
+            int betMultiplier,
+            Random rng)
+        {
+            if (pool.PracticalSupplies.Count == 0)
+                return;
+
+            float singleBudget = Math.Max(20f, targetEv * SupplyTargetMultiplier);
+            var main = RollSingleSupplyDrop(pool, singleBudget, rng);
+            if (main == null)
+                return;
+
+            outcome.RewardDef = main.RewardDef;
+            outcome.ForcedQuality = ScrapItemQuality.None;
+
+            // Scale quantity for betMultiplier; split cleanly into bonus stacks if exceeding StackLimit
+            int maxStack = Math.Max(1, Math.Min(main.RewardDef.StackLimit, 75));
+            int totalUnits = main.StackCount * betMultiplier;
+            int mainUnits = Math.Min(totalUnits, maxStack);
+            outcome.StackCount = mainUnits;
+
+            float totalVal = main.RewardDef.BaseMarketValue * mainUnits;
+            int remaining = totalUnits - mainUnits;
+            while (remaining > 0)
+            {
+                int chunk = Math.Min(remaining, maxStack);
+                float chunkVal = main.RewardDef.BaseMarketValue * chunk;
+                outcome.BonusDrops.Add(new RewardDropItem
+                {
+                    RewardDef = main.RewardDef,
+                    StackCount = chunk,
+                    ForcedQuality = ScrapItemQuality.None,
+                    EstimatedMarketValue = chunkVal
+                });
+                totalVal += chunkVal;
+                remaining -= chunk;
+            }
+
+            outcome.EstimatedMarketValue = totalVal;
+        }
+
+        private static RewardDropItem RollSingleRareDrop(
+            DynamicRewardPool pool,
+            float targetEv,
+            float multiplierScale,
             Dictionary<ScrapTagCategory, float> tagMultipliers,
             Random rng)
         {
             if (pool.TacticalRares.Count == 0)
-            {
-                ResolveSupplyReward(outcome, pool, targetEv * 1.5f, rng);
-                return;
-            }
+                return RollSingleSupplyDrop(pool, Math.Max(20f, targetEv * 1.4f), rng);
 
-            float targetEffectiveValue = targetEv * RareTargetMultiplier * AvgRareQualityMult;
+            float targetEffectiveValue = targetEv * RareTargetMultiplier * multiplierScale * AvgRareQualityMult;
             var picked = PickWeightedCandidate(
                 pool.TacticalRares,
                 targetEffectiveValue,
@@ -339,24 +385,57 @@ namespace ScrapSlot.Core
                 tagMultipliers,
                 rng);
 
-            outcome.RewardDef = picked;
-            outcome.StackCount = 1;
-
+            ScrapItemQuality quality = ScrapItemQuality.None;
+            float estVal = picked.BaseMarketValue;
             if (picked.HasQuality)
             {
-                outcome.ForcedQuality = rng.NextDouble() < 0.70 ? ScrapItemQuality.Excellent : ScrapItemQuality.Masterwork;
-                float qualityMult = outcome.ForcedQuality == ScrapItemQuality.Masterwork ? QualityMultMasterwork : QualityMultExcellent;
-                outcome.EstimatedMarketValue = picked.BaseMarketValue * qualityMult;
+                quality = rng.NextDouble() < 0.70 ? ScrapItemQuality.Excellent : ScrapItemQuality.Masterwork;
+                float qualityMult = quality == ScrapItemQuality.Masterwork ? QualityMultMasterwork : QualityMultExcellent;
+                estVal = picked.BaseMarketValue * qualityMult;
             }
-            else
+
+            return new RewardDropItem
             {
-                outcome.ForcedQuality = ScrapItemQuality.None;
-                outcome.EstimatedMarketValue = picked.BaseMarketValue;
-            }
+                RewardDef = picked,
+                StackCount = 1,
+                ForcedQuality = quality,
+                EstimatedMarketValue = estVal
+            };
         }
 
-        private static void ResolvePrismReward(
+        private static void ResolveRareReward(
             SpinOutcome outcome,
+            DynamicRewardPool pool,
+            float targetEv,
+            int betMultiplier,
+            Dictionary<ScrapTagCategory, float> tagMultipliers,
+            Random rng)
+        {
+            var main = RollSingleRareDrop(pool, targetEv, 1.0f, tagMultipliers, rng);
+            if (main == null)
+                return;
+
+            outcome.RewardDef = main.RewardDef;
+            outcome.StackCount = main.StackCount;
+            outcome.ForcedQuality = main.ForcedQuality;
+
+            float totalVal = main.EstimatedMarketValue;
+
+            // For 3x / 5x bet multipliers, add (betMultiplier - 1) bonus Tactical Rare drops instead of inflating single-item price
+            for (int i = 1; i < betMultiplier; i++)
+            {
+                var extra = RollSingleRareDrop(pool, targetEv, 1.0f, tagMultipliers, rng);
+                if (extra != null)
+                {
+                    outcome.BonusDrops.Add(extra);
+                    totalVal += extra.EstimatedMarketValue;
+                }
+            }
+
+            outcome.EstimatedMarketValue = totalVal;
+        }
+
+        private static RewardDropItem RollSinglePrismDrop(
             DynamicRewardPool pool,
             float targetEv,
             Dictionary<ScrapTagCategory, float> tagMultipliers,
@@ -364,12 +443,9 @@ namespace ScrapSlot.Core
         {
             var source = pool.PrismJackpots.Count > 0 ? pool.PrismJackpots : pool.TacticalRares;
             if (source.Count == 0)
-            {
-                ResolveSupplyReward(outcome, pool, targetEv * 4.0f, rng);
-                return;
-            }
+                return RollSingleSupplyDrop(pool, Math.Max(20f, targetEv * 3.5f), rng);
 
-            float targetEffectiveValue = targetEv * PrismTargetMultiplier * 1.65f;
+            float targetEffectiveValue = targetEv * PrismTargetMultiplier * 1.55f;
             var picked = PickWeightedCandidate(
                 source,
                 targetEffectiveValue,
@@ -377,19 +453,76 @@ namespace ScrapSlot.Core
                 tagMultipliers,
                 rng);
 
-            outcome.RewardDef = picked;
-            outcome.StackCount = 1;
-
+            ScrapItemQuality quality = ScrapItemQuality.None;
+            float estVal = picked.BaseMarketValue;
             if (picked.HasQuality)
             {
-                outcome.ForcedQuality = ScrapItemQuality.Legendary;
-                outcome.EstimatedMarketValue = picked.BaseMarketValue * QualityMultLegendary;
+                quality = ScrapItemQuality.Legendary;
+                estVal = picked.BaseMarketValue * QualityMultLegendary;
             }
-            else
+
+            return new RewardDropItem
             {
-                outcome.ForcedQuality = ScrapItemQuality.None;
-                outcome.EstimatedMarketValue = picked.BaseMarketValue;
+                RewardDef = picked,
+                StackCount = 1,
+                ForcedQuality = quality,
+                EstimatedMarketValue = estVal
+            };
+        }
+
+        /// <summary>
+        /// Prism Jackpot Plan A: 1 main top-tier Prism item (matches 3 reel icons) + 1~2 bonus rare/high-tier items
+        /// = 2~3 item bundle at 1x bet, scaled cleanly for 3x/5x bets.
+        /// </summary>
+        private static void ResolvePrismBundleReward(
+            SpinOutcome outcome,
+            DynamicRewardPool pool,
+            float targetEv,
+            int betMultiplier,
+            Dictionary<ScrapTagCategory, float> tagMultipliers,
+            Random rng)
+        {
+            var main = RollSinglePrismDrop(pool, targetEv, tagMultipliers, rng);
+            if (main == null)
+                return;
+
+            outcome.RewardDef = main.RewardDef;
+            outcome.StackCount = main.StackCount;
+            outcome.ForcedQuality = main.ForcedQuality;
+
+            float totalVal = main.EstimatedMarketValue;
+
+            // Base 1x bundle: +1~2 bonus rare/high-tier items (total 2~3 items)
+            int baseBonusCount = rng.Next(1, 3); // 1 or 2
+            for (int b = 0; b < baseBonusCount; b++)
+            {
+                var bonus = RollSingleRareDrop(pool, targetEv, 0.90f, tagMultipliers, rng);
+                if (bonus != null)
+                {
+                    outcome.BonusDrops.Add(bonus);
+                    totalVal += bonus.EstimatedMarketValue;
+                }
             }
+
+            // Bet multiplier extras (for 3x/5x non-pity Prism wins): linear bundle scaling without single-item price explosion
+            for (int m = 1; m < betMultiplier; m++)
+            {
+                var extraPrism = RollSinglePrismDrop(pool, targetEv, tagMultipliers, rng);
+                if (extraPrism != null)
+                {
+                    outcome.BonusDrops.Add(extraPrism);
+                    totalVal += extraPrism.EstimatedMarketValue;
+                }
+
+                var extraRare = RollSingleRareDrop(pool, targetEv, 0.90f, tagMultipliers, rng);
+                if (extraRare != null)
+                {
+                    outcome.BonusDrops.Add(extraRare);
+                    totalVal += extraRare.EstimatedMarketValue;
+                }
+            }
+
+            outcome.EstimatedMarketValue = totalVal;
         }
 
         private static RewardDefCandidate PickWeightedCandidate(

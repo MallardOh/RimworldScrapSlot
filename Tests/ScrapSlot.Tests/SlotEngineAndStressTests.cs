@@ -186,15 +186,16 @@ namespace ScrapSlot.Tests
         }
 
         /// <summary>
-        /// Verification (c): Monte Carlo 10,000-spin simulation with the new 4-bracket randomized pity
-        /// maintains realized EV strictly within 40%-60% across compression settings (0.40 / 0.50 / 0.60)
-        /// and at 500 / 1,000 (default) silver per spin.
+        /// Verification (c): Monte Carlo 10,000-spin simulation with the Prism 2-3 item bundle and 4-bracket pity
+        /// maintains realized EV strictly within 40%-60% across 40% / 50% / 60% compression and 1x / 3x / 5x bet levers.
         /// </summary>
         [Theory]
-        [InlineData(1000f, 0.40f)]
-        [InlineData(1000f, 0.50f)]
-        [InlineData(1000f, 0.60f)]
-        public void MonteCarlo_10000Spins_New4TierPity_MaintainsRealizedEvWithin40To60Percent(float marketValuePerSpin, float compression)
+        [InlineData(1000f, 0.40f, 1)]
+        [InlineData(1000f, 0.50f, 1)]
+        [InlineData(1000f, 0.60f, 1)]
+        [InlineData(1000f, 0.50f, 3)]
+        [InlineData(1000f, 0.50f, 5)]
+        public void MonteCarlo_10000Spins_New4TierPity_MaintainsRealizedEvWithin40To60Percent(float marketValuePerSpin, float compression, int betMultiplier)
         {
             var pool = CreateSampleDynamicPool();
             var cfg = new ScrapSlotConfig
@@ -202,17 +203,18 @@ namespace ScrapSlot.Tests
                 MarketValuePerSpin = marketValuePerSpin,
                 ExpectedValueCompression = compression
             };
-            var tracker = new SpinGaugeAndTagTracker { SpinCharge = 10000f };
-            var rng = new Random(42 + (int)marketValuePerSpin + (int)(compression * 1000));
+            var tracker = new SpinGaugeAndTagTracker { SpinCharge = 10000f * betMultiplier };
+            var rng = new Random(42 + (int)marketValuePerSpin + (int)(compression * 1000) + betMultiplier * 17);
 
-            double totalInputValue = 10000.0 * cfg.MarketValuePerSpin;
+            double totalInputValue = 0.0;
             double totalOutputValue = 0.0;
             int misses = 0, supplies = 0, rares = 0, prisms = 0, pityPrisms = 0;
 
             for (int i = 0; i < 10000; i++)
             {
-                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng);
+                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng, betMultiplier);
                 Assert.NotNull(outcome);
+                totalInputValue += outcome.BetMultiplier * cfg.MarketValuePerSpin;
                 totalOutputValue += outcome.EstimatedMarketValue;
 
                 switch (outcome.Tier)
@@ -228,11 +230,106 @@ namespace ScrapSlot.Tests
             }
 
             double evRatio = totalOutputValue / totalInputValue;
-            _output.WriteLine($"[MC 10k @ {marketValuePerSpin} silver, comp={compression:F2}] EV={evRatio * 100.0:F2}% | Miss={misses} Supply={supplies} Rare={rares} Prism={prisms} (Pity={pityPrisms})");
+            _output.WriteLine($"[MC 10k @ {marketValuePerSpin} silver, comp={compression:F2}, bet={betMultiplier}x] EV={evRatio * 100.0:F2}% | Miss={misses} Supply={supplies} Rare={rares} Prism={prisms} (Pity={pityPrisms})");
 
             Assert.InRange(evRatio, 0.40, 0.60);
-            Assert.True(misses > 3800 && supplies > 3000 && rares > 1300 && prisms > 450);
+            Assert.True(misses > 3000 && supplies > 2500 && rares > 1100 && prisms > 450);
             Assert.True(pityPrisms > 0, "Pity guarantee should trigger over 10,000 spins");
+        }
+
+        /// <summary>
+        /// Verification (a): Prism Jackpot drops a 2-3 item bundle (1 main + 1-2 bonus rare/high-tier items)
+        /// and all 3 reel icons match the main dropped item's DefName.
+        /// </summary>
+        [Fact]
+        public void PrismJackpot_Drops2To3ItemBundle_AndMainItemMatchesAllThreeReelIcons()
+        {
+            var pool = CreateSampleDynamicPool();
+            var cfg = new ScrapSlotConfig();
+            var rng = new Random(9001);
+
+            int seen2 = 0, seen3 = 0;
+            for (int i = 0; i < 60; i++)
+            {
+                var tracker = new SpinGaugeAndTagTracker { SpinCharge = 2f, PityGauge = 1.0f };
+                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng, betMultiplier: 1);
+
+                Assert.Equal(SlotRewardTier.PrismJackpot, outcome.Tier);
+                Assert.NotNull(outcome.RewardDef);
+                Assert.InRange(outcome.BonusDrops.Count, 1, 2);
+                Assert.InRange(outcome.TotalDropCount, 2, 3);
+                Assert.All(outcome.BonusDrops, b => Assert.NotNull(b.RewardDef));
+                Assert.All(outcome.ReelRewardDefNames, dn => Assert.Equal(outcome.RewardDef.DefName, dn));
+
+                if (outcome.TotalDropCount == 2) seen2++;
+                else if (outcome.TotalDropCount == 3) seen3++;
+            }
+
+            Assert.True(seen2 > 10 && seen3 > 10, "Both 2-item and 3-item Prism bundles should occur naturally.");
+        }
+
+        /// <summary>
+        /// Verification (b): 1x / 3x / 5x bet lever consumes exact spins, scales rewards and pity proportionally,
+        /// and prevents over-spending when PityGauge is already 100% (forces 1x).
+        /// </summary>
+        [Fact]
+        public void BetMultiplierLever_1x3x5x_ConsumesScalesRewardsAndPity_AndGuards100PercentPity()
+        {
+            var pool = CreateSampleDynamicPool();
+            var cfg = new ScrapSlotConfig();
+
+            // 1. Guard: At 100% pity, requesting 5x MUST only consume 1 spin (no wasted spins)
+            var pityTracker = new SpinGaugeAndTagTracker { SpinCharge = 10f, PityGauge = 1.0f };
+            var pityOutcome = SlotSpinEngine.ResolveSingleSpin(pityTracker, pool, cfg, new Random(11), betMultiplier: 5);
+            Assert.Equal(SlotRewardTier.PrismJackpot, pityOutcome.Tier);
+            Assert.True(pityOutcome.WasPityTriggered);
+            Assert.Equal(1, pityOutcome.BetMultiplier);
+            Assert.Equal(9f, pityTracker.SpinCharge, 3);
+            Assert.Equal(0f, pityTracker.PityGauge, 4);
+
+            // 2. Insufficient spins for 5x returns null without consuming charge
+            var lowTracker = new SpinGaugeAndTagTracker { SpinCharge = 3f };
+            Assert.Null(SlotSpinEngine.ResolveSingleSpin(lowTracker, pool, cfg, new Random(22), betMultiplier: 5));
+            Assert.Equal(3f, lowTracker.SpinCharge, 3);
+
+            // 3. 3x and 5x consume exact spins and scale Rare drops (3 items / 5 items) & Miss pity (>= 12% / >= 20%)
+            var rng = new Random(333);
+            bool saw3xRare = false, saw3xMiss = false, saw5xRare = false, saw5xMiss = false;
+
+            for (int i = 0; i < 300 && !(saw3xRare && saw3xMiss && saw5xRare && saw5xMiss); i++)
+            {
+                var t3 = new SpinGaugeAndTagTracker { SpinCharge = 3f };
+                var o3 = SlotSpinEngine.ResolveSingleSpin(t3, pool, cfg, rng, betMultiplier: 3);
+                Assert.Equal(3, o3.BetMultiplier);
+                Assert.Equal(0f, t3.SpinCharge, 3);
+                if (o3.Tier == SlotRewardTier.TacticalRare)
+                {
+                    Assert.Equal(3, o3.TotalDropCount);
+                    saw3xRare = true;
+                }
+                else if (o3.Tier == SlotRewardTier.Miss)
+                {
+                    Assert.InRange(o3.PityDelta, 0.12f, 0.75f);
+                    saw3xMiss = true;
+                }
+
+                var t5 = new SpinGaugeAndTagTracker { SpinCharge = 5f };
+                var o5 = SlotSpinEngine.ResolveSingleSpin(t5, pool, cfg, rng, betMultiplier: 5);
+                Assert.Equal(5, o5.BetMultiplier);
+                Assert.Equal(0f, t5.SpinCharge, 3);
+                if (o5.Tier == SlotRewardTier.TacticalRare)
+                {
+                    Assert.Equal(5, o5.TotalDropCount);
+                    saw5xRare = true;
+                }
+                else if (o5.Tier == SlotRewardTier.Miss)
+                {
+                    Assert.InRange(o5.PityDelta, 0.20f, 1.0f);
+                    saw5xMiss = true;
+                }
+            }
+
+            Assert.True(saw3xRare && saw3xMiss && saw5xRare && saw5xMiss);
         }
 
         [Fact]

@@ -103,8 +103,13 @@ namespace ScrapSlot
                         ? spawnedReward.LabelCap
                         : (outcome.RewardDef?.Label ?? "ScrapSlot_UI_DefaultPrismReward".Translate().ToString());
 
+                    int bonusCount = outcome.BonusDrops != null ? outcome.BonusDrops.Count : 0;
+                    string bannerMsg = bonusCount > 0
+                        ? "ScrapSlot_Jackpot_BannerBundle".Translate(rewardLabel, bonusCount).ToString()
+                        : "ScrapSlot_Jackpot_Banner".Translate(rewardLabel).ToString();
+
                     Messages.Message(
-                        "ScrapSlot_Jackpot_Banner".Translate(rewardLabel),
+                        bannerMsg,
                         new LookTargets(dropCell, map),
                         MessageTypeDefOf.PositiveEvent,
                         historical: true);

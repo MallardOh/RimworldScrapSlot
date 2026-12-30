@@ -64,10 +64,22 @@ namespace ScrapSlot
         public Zone_Stockpile DesignatedInputZone => ResolveDesignatedZone();
 
         public bool IsPowered => _powerComp == null || _powerComp.PowerOn;
+        public bool IsPityGuaranteedReady => _tracker.PityGauge >= 0.9999f;
 
         public void StartJackpotWorldCelebration(int durationTicks = 72)
         {
             _jackpotVfxTicksRemaining = Math.Max(_jackpotVfxTicksRemaining, durationTicks);
+        }
+
+        protected override void DrawAt(Vector3 drawLoc, bool flip = false)
+        {
+            base.DrawAt(drawLoc, flip);
+            if (IsPityGuaranteedReady && IsPowered)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.realtimeSinceStartup * 4.5f);
+                float radius = 1.18f + 0.12f * pulse;
+                GenDraw.DrawCircleOutline(drawLoc + new Vector3(0f, 0.03f, 0f), radius, SimpleColor.Yellow);
+            }
         }
 
         public override void SpawnSetup(Map map, bool respawningAfterLoad)
@@ -104,6 +116,11 @@ namespace ScrapSlot
                 {
                     ScrapSlotVfx.PulseJackpotWorldBurst(this);
                 }
+            }
+            else if (IsPityGuaranteedReady && IsPowered && this.IsHashIntervalTick(45) && Spawned && Map != null)
+            {
+                FleckMaker.ThrowLightningGlow(DrawPos, Map, 1.35f);
+                FleckMaker.ThrowMicroSparks(DrawPos, Map);
             }
         }
 
@@ -160,6 +177,7 @@ namespace ScrapSlot
             float pityGauge = _tracker.PityGauge;
             int totalSpins = _tracker.TotalSpinsExecuted;
             int totalJackpots = _tracker.TotalJackpotsWon;
+            string lastJackpotLabel = _tracker.LastJackpotItemLabel ?? string.Empty;
             float wWeight = _tracker.WeaponTagWeight;
             float aWeight = _tracker.ApparelTagWeight;
             float mWeight = _tracker.MechTechTagWeight;
@@ -175,6 +193,7 @@ namespace ScrapSlot
             Scribe_Values.Look(ref pityGauge, "pityGauge", 0f);
             Scribe_Values.Look(ref totalSpins, "totalSpinsExecuted", 0);
             Scribe_Values.Look(ref totalJackpots, "totalJackpotsWon", 0);
+            Scribe_Values.Look(ref lastJackpotLabel, "lastJackpotItemLabel", string.Empty);
             Scribe_Values.Look(ref wWeight, "weaponTagWeight", 0f);
             Scribe_Values.Look(ref aWeight, "apparelTagWeight", 0f);
             Scribe_Values.Look(ref mWeight, "mechTechTagWeight", 0f);
@@ -212,6 +231,7 @@ namespace ScrapSlot
                 _tracker.PityGauge = pityGauge;
                 _tracker.TotalSpinsExecuted = totalSpins;
                 _tracker.TotalJackpotsWon = totalJackpots;
+                _tracker.LastJackpotItemLabel = lastJackpotLabel ?? string.Empty;
                 _tracker.WeaponTagWeight = wWeight;
                 _tracker.ApparelTagWeight = aWeight;
                 _tracker.MechTechTagWeight = mWeight;

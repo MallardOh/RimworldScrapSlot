@@ -27,6 +27,7 @@ namespace ScrapSlot.Tests
             public float PityGauge { get; set; }
             public int TotalSpinsExecuted { get; set; }
             public int TotalJackpotsWon { get; set; }
+            public string LastJackpotItemLabel { get; set; } = string.Empty;
             public float WeaponTagWeight { get; set; }
             public float ApparelTagWeight { get; set; }
             public float MechTechTagWeight { get; set; }
@@ -59,6 +60,8 @@ namespace ScrapSlot.Tests
             tracker.AddAbsorption(1.0f, tagDelta1);
             tracker.AddPity(0.225f);
             tracker.TotalSpinsExecuted = 7;
+            tracker.TotalJackpotsWon = 2;
+            tracker.LastJackpotItemLabel = "아코텍 눈";
 
             Assert.Single(mapThings);
             Assert.Equal(2, undoBuffer.TotalQuarantinedItemCount);
@@ -69,6 +72,7 @@ namespace ScrapSlot.Tests
                 PityGauge = tracker.PityGauge,
                 TotalSpinsExecuted = tracker.TotalSpinsExecuted,
                 TotalJackpotsWon = tracker.TotalJackpotsWon,
+                LastJackpotItemLabel = tracker.LastJackpotItemLabel,
                 WeaponTagWeight = tracker.WeaponTagWeight,
                 ApparelTagWeight = tracker.ApparelTagWeight,
                 MechTechTagWeight = tracker.MechTechTagWeight,
@@ -97,6 +101,7 @@ namespace ScrapSlot.Tests
                 PityGauge = loaded.PityGauge,
                 TotalSpinsExecuted = loaded.TotalSpinsExecuted,
                 TotalJackpotsWon = loaded.TotalJackpotsWon,
+                LastJackpotItemLabel = loaded.LastJackpotItemLabel,
                 WeaponTagWeight = loaded.WeaponTagWeight,
                 ApparelTagWeight = loaded.ApparelTagWeight,
                 MechTechTagWeight = loaded.MechTechTagWeight,
@@ -108,6 +113,8 @@ namespace ScrapSlot.Tests
             Assert.Equal(1.0f, loadedTracker.SpinCharge, 3);
             Assert.Equal(0.225f, loadedTracker.PityGauge, 3);
             Assert.Equal(7, loadedTracker.TotalSpinsExecuted);
+            Assert.Equal(2, loadedTracker.TotalJackpotsWon);
+            Assert.Equal("아코텍 눈", loadedTracker.LastJackpotItemLabel);
             Assert.Equal(250f, loadedTracker.WeaponTagWeight, 2);
             Assert.Equal(250f, loadedTracker.ApparelTagWeight, 2);
             Assert.Equal(1, loadedUndo.BatchCount);

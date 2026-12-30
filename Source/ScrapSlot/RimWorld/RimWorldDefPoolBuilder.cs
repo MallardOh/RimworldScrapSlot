@@ -112,21 +112,59 @@ namespace ScrapSlot
             return DefDatabase<ThingDef>.GetNamedSilentFail(defName);
         }
 
+        public static List<Thing> SpawnOutcomeRewards(SpinOutcome outcome, Map map, IntVec3 dropCell)
+        {
+            var spawnedList = new List<Thing>();
+            if (outcome == null || outcome.RewardDef == null)
+                return spawnedList;
+
+            var main = SpawnSingleDrop(outcome.RewardDef, outcome.StackCount, outcome.ForcedQuality, map, dropCell);
+            if (main != null)
+                spawnedList.Add(main);
+
+            if (outcome.BonusDrops != null)
+            {
+                for (int i = 0; i < outcome.BonusDrops.Count; i++)
+                {
+                    var bonus = outcome.BonusDrops[i];
+                    if (bonus?.RewardDef == null) continue;
+                    var extra = SpawnSingleDrop(bonus.RewardDef, bonus.StackCount, bonus.ForcedQuality, map, dropCell);
+                    if (extra != null)
+                        spawnedList.Add(extra);
+                }
+            }
+
+            return spawnedList;
+        }
+
         public static Thing SpawnOutcomeReward(SpinOutcome outcome, Map map, IntVec3 dropCell)
         {
             if (outcome == null || outcome.RewardDef == null)
                 return null;
 
+            return SpawnSingleDrop(outcome.RewardDef, outcome.StackCount, outcome.ForcedQuality, map, dropCell);
+        }
+
+        private static Thing SpawnSingleDrop(
+            RewardDefCandidate candidate,
+            int stackCount,
+            ScrapItemQuality forcedQuality,
+            Map map,
+            IntVec3 dropCell)
+        {
+            if (candidate == null)
+                return null;
+
             if (map == null)
             {
-                Log.Warning($"[ScrapSlot] SpawnOutcomeReward failed: target map was null for {outcome.RewardDef.DefName}.");
+                Log.Warning($"[ScrapSlot] SpawnSingleDrop failed: target map was null for {candidate.DefName}.");
                 return null;
             }
 
-            var def = ResolveThingDef(outcome.RewardDef.DefName);
+            var def = ResolveThingDef(candidate.DefName);
             if (def == null)
             {
-                Log.Warning($"[ScrapSlot] SpawnOutcomeReward failed: could not resolve ThingDef '{outcome.RewardDef.DefName}'.");
+                Log.Warning($"[ScrapSlot] SpawnSingleDrop failed: could not resolve ThingDef '{candidate.DefName}'.");
                 return null;
             }
 
@@ -135,14 +173,14 @@ namespace ScrapSlot
             if (spawned == null)
                 return null;
 
-            spawned.stackCount = Math.Clamp(outcome.StackCount, 1, Math.Max(1, def.stackLimit));
+            spawned.stackCount = Math.Clamp(stackCount, 1, Math.Max(1, def.stackLimit));
 
-            if (outcome.ForcedQuality != ScrapItemQuality.None)
+            if (forcedQuality != ScrapItemQuality.None)
             {
                 var compQuality = spawned.TryGetComp<CompQuality>();
                 if (compQuality != null)
                 {
-                    compQuality.SetQuality((QualityCategory)(int)outcome.ForcedQuality, ArtGenerationContext.Outsider);
+                    compQuality.SetQuality((QualityCategory)(int)forcedQuality, ArtGenerationContext.Outsider);
                 }
             }
 
@@ -152,7 +190,6 @@ namespace ScrapSlot
                 return spawned;
             }
 
-            // Fallback: find any nearby standable cell
             if (CellFinder.TryFindRandomCellNear(safeCell, map, 8, c => c.Standable(map) && !c.Fogged(map), out IntVec3 fallbackCell) &&
                 GenPlace.TryPlaceThing(spawned, fallbackCell, map, ThingPlaceMode.Near))
             {
