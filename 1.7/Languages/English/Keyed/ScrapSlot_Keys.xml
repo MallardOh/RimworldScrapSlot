@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LanguageData>
+  <ScrapSlot_ModName>ScrapSlot</ScrapSlot_ModName>
+
+  <!-- Gizmos -->
+  <ScrapSlot_Gizmo_Absorb>Absorb Scrap</ScrapSlot_Gizmo_Absorb>
+  <ScrapSlot_Gizmo_AbsorbDesc>Scan the designated input zone (or configured radius) and absorb eligible low-grade/tainted items into spin charge.</ScrapSlot_Gizmo_AbsorbDesc>
+  <ScrapSlot_Gizmo_OpenSlot>Open Slot (3x1)</ScrapSlot_Gizmo_OpenSlot>
+  <ScrapSlot_Gizmo_OpenSlotDesc>Open the 3x1 ScrapSlot reel interface to spend spin charge.</ScrapSlot_Gizmo_OpenSlotDesc>
+  <ScrapSlot_Gizmo_SelectZone>Link Input Zone</ScrapSlot_Gizmo_SelectZone>
+  <ScrapSlot_Gizmo_SelectZoneDesc>Select a Stockpile Zone to act as the dedicated Scrap Input Zone. By default, ScrapSlot only absorbs from this zone or adjacent hoppers.</ScrapSlot_Gizmo_SelectZoneDesc>
+  <ScrapSlot_Gizmo_Undo>Undo Last Absorb ({0})</ScrapSlot_Gizmo_Undo>
+  <ScrapSlot_Gizmo_UndoDesc>Restore the most recent batch of absorbed items from the temporary quarantine buffer back onto the ground in front of the machine.</ScrapSlot_Gizmo_UndoDesc>
+  <ScrapSlot_Gizmo_NoPower>Machine requires power.</ScrapSlot_Gizmo_NoPower>
+  <ScrapSlot_Gizmo_NoZone>No designated input zone or adjacent hopper found. Link a stockpile zone first or enable radius mode in settings.</ScrapSlot_Gizmo_NoZone>
+
+  <!-- Inspect string -->
+  <ScrapSlot_Inspect_Charge>Spin charge: {0} ({1} spins ready)</ScrapSlot_Inspect_Charge>
+  <ScrapSlot_Inspect_Pity>Jackpot pity: {0}</ScrapSlot_Inspect_Pity>
+  <ScrapSlot_Inspect_Zone>Input zone: {0}</ScrapSlot_Inspect_Zone>
+  <ScrapSlot_Inspect_ZoneNone>None (link a stockpile zone)</ScrapSlot_Inspect_ZoneNone>
+  <ScrapSlot_Inspect_UndoPending>Undo buffer: {0} batch(es), {1} item(s) — expires in {2}s</ScrapSlot_Inspect_UndoPending>
+  <ScrapSlot_Inspect_TagBias>Tag bias: Wpn {0}% / App {1}% / Tech {2}% / Other {3}%</ScrapSlot_Inspect_TagBias>
+
+  <!-- Dry-run preview -->
+  <ScrapSlot_DryRun_Title>Confirm Scrap Absorption (Dry-Run)</ScrapSlot_DryRun_Title>
+  <ScrapSlot_DryRun_Summary>Eligible items: {0} | Total market value: {1} silver | +{2} spin charge</ScrapSlot_DryRun_Summary>
+  <ScrapSlot_DryRun_Categories>Weapons: {0} | Apparel: {1} | Mech/Tech: {2} | Other: {3}</ScrapSlot_DryRun_Categories>
+  <ScrapSlot_DryRun_ProtectedNote>Protected / excluded items skipped: {0}</ScrapSlot_DryRun_ProtectedNote>
+  <ScrapSlot_DryRun_Confirm>Absorb {0} Items</ScrapSlot_DryRun_Confirm>
+  <ScrapSlot_DryRun_Cancel>Cancel</ScrapSlot_DryRun_Cancel>
+  <ScrapSlot_DryRun_Empty>No eligible scrap items found in the target area.</ScrapSlot_DryRun_Empty>
+
+  <!-- Slot UI -->
+  <ScrapSlot_UI_Title>ScrapSlot 3x1 Recombinator</ScrapSlot_UI_Title>
+  <ScrapSlot_UI_Spin1>Spin x1</ScrapSlot_UI_Spin1>
+  <ScrapSlot_UI_Spin10>Fast Spin x10</ScrapSlot_UI_Spin10>
+  <ScrapSlot_UI_NotEnoughCharge>Need at least 100% spin charge (1 spin).</ScrapSlot_UI_NotEnoughCharge>
+  <ScrapSlot_UI_Close>Close</ScrapSlot_UI_Close>
+  <ScrapSlot_UI_NearMiss>NEAR MISS!</ScrapSlot_UI_NearMiss>
+  <ScrapSlot_UI_Tier_Miss>Absorbed (+Pity)</ScrapSlot_UI_Tier_Miss>
+  <ScrapSlot_UI_Tier_Supply>Practical Supply</ScrapSlot_UI_Tier_Supply>
+  <ScrapSlot_UI_Tier_Rare>Tactical Rare</ScrapSlot_UI_Tier_Rare>
+  <ScrapSlot_UI_Tier_Prism>PRISM JACKPOT!</ScrapSlot_UI_Tier_Prism>
+  <ScrapSlot_Jackpot_Banner>PRISM JACKPOT! Obtained {0}!</ScrapSlot_Jackpot_Banner>
+
+  <!-- Settings -->
+  <ScrapSlot_Setting_MarketValuePerSpin>Market value per 1 spin (silver): {0}</ScrapSlot_Setting_MarketValuePerSpin>
+  <ScrapSlot_Setting_Compression>Expected value compression (40%~60%): {0}%</ScrapSlot_Setting_Compression>
+  <ScrapSlot_Setting_PityGain>Pity gauge gain per miss (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
+  <ScrapSlot_Setting_Radius>Default absorption radius (tiles): {0}</ScrapSlot_Setting_Radius>
+  <ScrapSlot_Setting_DesignatedOnly>Designated input zone only (recommended, safer)</ScrapSlot_Setting_DesignatedOnly>
+  <ScrapSlot_Setting_DefaultFilter>Use default junk filter (Tainted OR HP &lt;= 60% &amp; Awful~Normal)</ScrapSlot_Setting_DefaultFilter>
+  <ScrapSlot_Setting_InstantAbsorb>Skip Dry-Run confirmation popup (Instant Absorb - OFF by default)</ScrapSlot_Setting_InstantAbsorb>
+  <ScrapSlot_Setting_UndoSeconds>Undo quarantine buffer timeout (seconds): {0}s</ScrapSlot_Setting_UndoSeconds>
+</LanguageData>

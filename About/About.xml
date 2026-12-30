@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ModMetaData>
+  <name>ScrapSlot</name>
+  <author>MallardOh</author>
+  <packageId>mallardoh.scrapslot</packageId>
+  <supportedVersions>
+    <li>1.7</li>
+  </supportedVersions>
+  <description>ScrapSlot (고물 재조합기 / 슬롯 분쇄기) — RimWorld 1.7 독립 소형 모드.
+
+후반 대규모 습격(위협 배율 10,000+) 이후 바닥에 쌓이는 오염 장비·저등급 잡템을 안전하게 일괄 흡수해 스핀 게이지로 전환하고, 3x1 단일 가로 릴 슬롯으로 압축된 실용 보급품·희귀 장비·프리즘 잭팟을 획득합니다.
+
+[핵심 특징]
+- 신규 화폐 없음 / 버프 카드 없음 / 멀티라인 릴 없음
+- 4중 오삭제 방지 안전장치:
+  1. 일괄 흡수 전 Dry-Run 미리보기 팝업 (기본 ON)
+  2. 하드 제외 목록 (퀘스트, 결속, 유니크/명명, 장착·소지품, 상인 보유품, 건물, 유물/아코텍/혈청/고급 의약품/식량/원자재, 미식별 커스텀 Comp 모드템)
+  3. Undo 격리 버퍼 (직전 1~2회 흡수분 임시 보관, 원클릭 반환, Scribe 중복 복사 방지)
+  4. 금지(Forbidden)·핵심 창고·저장고 모드(Neat Storage / Adaptive Storage 등) 보호 및 지정 투입 존 기본값
+- 동적 ThingDef 스캔 보상 풀 (투입 가치의 40~60% 기댓값 압축, 4단계 등급 + 천장 게이지)
+
+[세이브 호환성 안내]
+- 기존 세이브 중간 추가: 안전합니다.
+- 세이브에서 모드 제거 시: 모든 고물 재조합기(ScrapSlot) 건물을 먼저 철거하고(대기 중인 Undo 버퍼가 있다면 반환하거나 확정 폐기한 뒤) 저장한 다음 모드를 비활성화하세요.</description>
+</ModMetaData>

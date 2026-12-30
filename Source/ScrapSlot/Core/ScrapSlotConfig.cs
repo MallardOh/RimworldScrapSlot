@@ -1,0 +1,30 @@
+using System;
+
+namespace ScrapSlot.Core
+{
+    /// <summary>
+    /// Pure configuration model shared between RimWorld ModSettings and unit tests.
+    /// </summary>
+    public sealed class ScrapSlotConfig
+    {
+        public float MarketValuePerSpin { get; set; } = 500f;
+        public float ExpectedValueCompression { get; set; } = 0.50f; // 40% - 60%
+        public float PityGainPerMiss { get; set; } = 0.075f;         // 5% - 10%
+        public int AbsorptionRadius { get; set; } = 12;
+        public bool DesignatedZoneOnly { get; set; } = true;
+        public bool UseDefaultJunkFilter { get; set; } = true;
+        public bool SkipDryRunConfirmation { get; set; } = false;    // Default OFF (Dry-Run ON)
+        public int UndoTimeoutSeconds { get; set; } = 10;            // 5 - 10s
+        public int MaxUndoBatches { get; set; } = 2;                 // 1 - 2 batches
+
+        public void Clamp()
+        {
+            MarketValuePerSpin = Math.Clamp(MarketValuePerSpin, 100f, 5000f);
+            ExpectedValueCompression = Math.Clamp(ExpectedValueCompression, 0.40f, 0.60f);
+            PityGainPerMiss = Math.Clamp(PityGainPerMiss, 0.05f, 0.10f);
+            AbsorptionRadius = Math.Clamp(AbsorptionRadius, 3, 35);
+            UndoTimeoutSeconds = Math.Clamp(UndoTimeoutSeconds, 5, 10);
+            MaxUndoBatches = Math.Clamp(MaxUndoBatches, 1, 2);
+        }
+    }
+}

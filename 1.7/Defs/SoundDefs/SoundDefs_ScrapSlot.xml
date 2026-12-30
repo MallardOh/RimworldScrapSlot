@@ -1,0 +1,56 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Defs>
+  <SoundDef>
+    <defName>ScrapSlot_ReelTick</defName>
+    <context>Any</context>
+    <maxSimultaneous>4</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/reel_tick</clipPath>
+          </li>
+        </grains>
+        <volumeRange>32~40</volumeRange>
+        <pitchRange>0.98~1.02</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+
+  <SoundDef>
+    <defName>ScrapSlot_ReelStop</defName>
+    <context>Any</context>
+    <maxSimultaneous>3</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/reel_stop</clipPath>
+          </li>
+        </grains>
+        <volumeRange>42~50</volumeRange>
+        <pitchRange>0.97~1.03</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+
+  <SoundDef>
+    <defName>ScrapSlot_Jackpot</defName>
+    <context>Any</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/jackpot</clipPath>
+          </li>
+        </grains>
+        <volumeRange>55~65</volumeRange>
+        <pitchRange>1.0~1.0</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+</Defs>

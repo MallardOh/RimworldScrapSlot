@@ -1,0 +1,548 @@
+using System;
+using System.Collections.Generic;
+using System.Text;
+using RimWorld;
+using ScrapSlot.Core;
+using UnityEngine;
+using Verse;
+
+namespace ScrapSlot
+{
+    /// <summary>
+    /// Single-owner Scribe wrapper for a quarantined Undo batch.
+    /// QuarantinedThings are DeSpawned (never destroyed) and serialized via LookMode.Deep
+    /// so save/load cannot duplicate or evaporate items.
+    /// </summary>
+    public sealed class ScrapSlotUndoBatchScribe : IExposable
+    {
+        public int BatchId;
+        public int CreatedTick;
+        public int ExpiresAtTick;
+        public float SpinChargeDelta;
+        public float WeaponTagVal;
+        public float ApparelTagVal;
+        public float MechTechTagVal;
+        public float OtherTagVal;
+        public List<Thing> QuarantinedThings = new List<Thing>();
+
+        public void ExposeData()
+        {
+            Scribe_Values.Look(ref BatchId, "batchId", 0);
+            Scribe_Values.Look(ref CreatedTick, "createdTick", 0);
+            Scribe_Values.Look(ref ExpiresAtTick, "expiresAtTick", 0);
+            Scribe_Values.Look(ref SpinChargeDelta, "spinChargeDelta", 0f);
+            Scribe_Values.Look(ref WeaponTagVal, "weaponTagVal", 0f);
+            Scribe_Values.Look(ref ApparelTagVal, "apparelTagVal", 0f);
+            Scribe_Values.Look(ref MechTechTagVal, "mechTechTagVal", 0f);
+            Scribe_Values.Look(ref OtherTagVal, "otherTagVal", 0f);
+            Scribe_Collections.Look(ref QuarantinedThings, "quarantinedThings", LookMode.Deep);
+
+            if (Scribe.mode == LoadSaveMode.PostLoadInit && QuarantinedThings == null)
+            {
+                QuarantinedThings = new List<Thing>();
+            }
+        }
+    }
+
+    public sealed class Building_ScrapSlot : Building
+    {
+        private CompPowerTrader _powerComp;
+        private readonly SpinGaugeAndTagTracker _tracker = new SpinGaugeAndTagTracker();
+        private readonly UndoBufferManager<Thing> _undoBuffer = new UndoBufferManager<Thing>();
+        private Zone_Stockpile _designatedInputZone;
+        private int _designatedZoneId = -1;
+
+        public SpinGaugeAndTagTracker Tracker => _tracker;
+        public UndoBufferManager<Thing> UndoBuffer => _undoBuffer;
+        public Zone_Stockpile DesignatedInputZone => ResolveDesignatedZone();
+
+        public bool IsPowered => _powerComp == null || _powerComp.PowerOn;
+
+        public override void SpawnSetup(Map map, bool respawningAfterLoad)
+        {
+            base.SpawnSetup(map, respawningAfterLoad);
+            _powerComp = GetComp<CompPowerTrader>();
+            ResolveDesignatedZone();
+        }
+
+        public override void TickRare()
+        {
+            base.TickRare();
+            if (_undoBuffer.HasPendingUndo)
+            {
+                int currentTick = Find.TickManager?.TicksGame ?? 0;
+                _undoBuffer.TickExpire(currentTick, FinalizeDestroyThing);
+            }
+        }
+
+        protected override void Tick()
+        {
+            base.Tick();
+            if (_undoBuffer.HasPendingUndo && this.IsHashIntervalTick(60))
+            {
+                int currentTick = Find.TickManager?.TicksGame ?? 0;
+                _undoBuffer.TickExpire(currentTick, FinalizeDestroyThing);
+            }
+        }
+
+        public override void DeSpawn(DestroyMode mode = DestroyMode.Vanish)
+        {
+            // Safety: if building is deconstructed or destroyed while items are in Undo quarantine,
+            // drop quarantined items back onto the map instead of silently evaporating them!
+            if (mode != DestroyMode.Vanish && _undoBuffer.HasPendingUndo && Map != null)
+            {
+                IntVec3 dropCell = InteractionCell.IsValid && InteractionCell.InBounds(Map) ? InteractionCell : Position;
+                while (_undoBuffer.HasPendingUndo)
+                {
+                    var batch = _undoBuffer.UndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
+                    if (batch != null)
+                    {
+                        _tracker.RevertAbsorption(batch.SpinChargeDelta, batch.TagDelta);
+                    }
+                }
+            }
+            else if (mode == DestroyMode.Vanish && _undoBuffer.HasPendingUndo)
+            {
+                _undoBuffer.FlushAllForSpin(FinalizeDestroyThing);
+            }
+
+            base.DeSpawn(mode);
+        }
+
+        public override void ExposeData()
+        {
+            base.ExposeData();
+
+            float spinCharge = _tracker.SpinCharge;
+            float pityGauge = _tracker.PityGauge;
+            int totalSpins = _tracker.TotalSpinsExecuted;
+            int totalJackpots = _tracker.TotalJackpotsWon;
+            float wWeight = _tracker.WeaponTagWeight;
+            float aWeight = _tracker.ApparelTagWeight;
+            float mWeight = _tracker.MechTechTagWeight;
+            float oWeight = _tracker.OtherTagWeight;
+            int nextBatchId = _undoBuffer.NextBatchId;
+
+            if (Scribe.mode == LoadSaveMode.Saving)
+            {
+                _designatedZoneId = _designatedInputZone != null ? _designatedInputZone.ID : -1;
+            }
+
+            Scribe_Values.Look(ref spinCharge, "spinCharge", 0f);
+            Scribe_Values.Look(ref pityGauge, "pityGauge", 0f);
+            Scribe_Values.Look(ref totalSpins, "totalSpinsExecuted", 0);
+            Scribe_Values.Look(ref totalJackpots, "totalJackpotsWon", 0);
+            Scribe_Values.Look(ref wWeight, "weaponTagWeight", 0f);
+            Scribe_Values.Look(ref aWeight, "apparelTagWeight", 0f);
+            Scribe_Values.Look(ref mWeight, "mechTechTagWeight", 0f);
+            Scribe_Values.Look(ref oWeight, "otherTagWeight", 0f);
+            Scribe_Values.Look(ref _designatedZoneId, "designatedZoneId", -1);
+            Scribe_Values.Look(ref nextBatchId, "undoNextBatchId", 1);
+
+            List<ScrapSlotUndoBatchScribe> scribeBatches = null;
+            if (Scribe.mode == LoadSaveMode.Saving)
+            {
+                scribeBatches = new List<ScrapSlotUndoBatchScribe>(_undoBuffer.BatchCount);
+                for (int i = 0; i < _undoBuffer.Batches.Count; i++)
+                {
+                    var b = _undoBuffer.Batches[i];
+                    scribeBatches.Add(new ScrapSlotUndoBatchScribe
+                    {
+                        BatchId = b.BatchId,
+                        CreatedTick = b.CreatedTick,
+                        ExpiresAtTick = b.ExpiresAtTick,
+                        SpinChargeDelta = b.SpinChargeDelta,
+                        WeaponTagVal = b.TagDelta.WeaponValue,
+                        ApparelTagVal = b.TagDelta.ApparelValue,
+                        MechTechTagVal = b.TagDelta.MechTechValue,
+                        OtherTagVal = b.TagDelta.OtherValue,
+                        QuarantinedThings = new List<Thing>(b.QuarantinedItems)
+                    });
+                }
+            }
+
+            Scribe_Collections.Look(ref scribeBatches, "undoBatches", LookMode.Deep);
+
+            if (Scribe.mode == LoadSaveMode.LoadingVars || Scribe.mode == LoadSaveMode.PostLoadInit)
+            {
+                _tracker.SpinCharge = spinCharge;
+                _tracker.PityGauge = pityGauge;
+                _tracker.TotalSpinsExecuted = totalSpins;
+                _tracker.TotalJackpotsWon = totalJackpots;
+                _tracker.WeaponTagWeight = wWeight;
+                _tracker.ApparelTagWeight = aWeight;
+                _tracker.MechTechTagWeight = mWeight;
+                _tracker.OtherTagWeight = oWeight;
+            }
+
+            if (Scribe.mode == LoadSaveMode.PostLoadInit)
+            {
+                var restored = new List<UndoBatch<Thing>>();
+                if (scribeBatches != null)
+                {
+                    for (int i = 0; i < scribeBatches.Count; i++)
+                    {
+                        var sb = scribeBatches[i];
+                        if (sb == null || sb.QuarantinedThings == null) continue;
+                        sb.QuarantinedThings.RemoveAll(t => t == null || t.Destroyed);
+                        if (sb.QuarantinedThings.Count == 0) continue;
+
+                        restored.Add(new UndoBatch<Thing>
+                        {
+                            BatchId = sb.BatchId,
+                            CreatedTick = sb.CreatedTick,
+                            ExpiresAtTick = sb.ExpiresAtTick,
+                            SpinChargeDelta = sb.SpinChargeDelta,
+                            TagDelta = new TagDelta
+                            {
+                                WeaponValue = sb.WeaponTagVal,
+                                ApparelValue = sb.ApparelTagVal,
+                                MechTechValue = sb.MechTechTagVal,
+                                OtherValue = sb.OtherTagVal
+                            },
+                            QuarantinedItems = sb.QuarantinedThings
+                        });
+                    }
+                }
+                _undoBuffer.RestoreFromScribe(restored, nextBatchId);
+            }
+        }
+
+        private Zone_Stockpile ResolveDesignatedZone()
+        {
+            if (_designatedInputZone != null)
+            {
+                if (Map != null && Map.zoneManager != null && Map.zoneManager.AllZones.Contains(_designatedInputZone))
+                    return _designatedInputZone;
+
+                _designatedInputZone = null;
+                _designatedZoneId = -1;
+            }
+
+            if (_designatedZoneId >= 0 && Map?.zoneManager != null)
+            {
+                var zones = Map.zoneManager.AllZones;
+                for (int i = 0; i < zones.Count; i++)
+                {
+                    if (zones[i] is Zone_Stockpile sp && sp.ID == _designatedZoneId)
+                    {
+                        _designatedInputZone = sp;
+                        break;
+                    }
+                }
+            }
+
+            return _designatedInputZone;
+        }
+
+        public void SetDesignatedInputZone(Zone_Stockpile zone)
+        {
+            _designatedInputZone = zone;
+            _designatedZoneId = zone != null ? zone.ID : -1;
+        }
+
+        private HashSet<IntVec3> CollectAdjacentHopperCells()
+        {
+            var cells = new HashSet<IntVec3>();
+            if (Map == null)
+                return cells;
+
+            foreach (IntVec3 adj in GenAdj.CellsAdjacentCardinal(this))
+            {
+                if (!adj.InBounds(Map)) continue;
+                var building = adj.GetFirstBuilding(Map);
+                if (building != null && building.def.defName == "Hopper")
+                {
+                    cells.Add(adj);
+                }
+            }
+            return cells;
+        }
+
+        public (AbsorptionDryRunReport report, Dictionary<string, Thing> idToThing) RunDryRunScan()
+        {
+            var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
+            var idToThing = new Dictionary<string, Thing>();
+            var snapshots = new List<ItemSafetySnapshot>();
+
+            if (Map == null)
+                return (new AbsorptionDryRunReport(), idToThing);
+
+            var designatedZone = ResolveDesignatedZone();
+            var hopperCells = CollectAdjacentHopperCells();
+            var ctx = new RimWorldItemSnapshotBuilder.ScanContext(Map, designatedZone, hopperCells);
+
+            // Collect candidate cells efficiently
+            if (config.DesignatedZoneOnly)
+            {
+                if (designatedZone != null)
+                {
+                    var zoneCells = designatedZone.Cells;
+                    for (int i = 0; i < zoneCells.Count; i++)
+                    {
+                        ScanCellIntoSnapshots(zoneCells[i], ctx, snapshots, idToThing);
+                    }
+                }
+
+                foreach (var hc in hopperCells)
+                {
+                    ScanCellIntoSnapshots(hc, ctx, snapshots, idToThing);
+                }
+            }
+            else
+            {
+                foreach (IntVec3 cell in GenRadial.RadialCellsAround(Position, config.AbsorptionRadius, true))
+                {
+                    if (!cell.InBounds(Map)) continue;
+                    ScanCellIntoSnapshots(cell, ctx, snapshots, idToThing);
+                }
+            }
+
+            var report = ItemSafetyEvaluator.EvaluateBatch(snapshots, config);
+            return (report, idToThing);
+        }
+
+        private void ScanCellIntoSnapshots(
+            IntVec3 cell,
+            RimWorldItemSnapshotBuilder.ScanContext ctx,
+            List<ItemSafetySnapshot> snapshots,
+            Dictionary<string, Thing> idToThing)
+        {
+            var things = Map.thingGrid.ThingsListAtFast(cell);
+            for (int i = 0; i < things.Count; i++)
+            {
+                var thing = things[i];
+                if (thing == null || thing.def.category != ThingCategory.Item)
+                    continue;
+
+                if (idToThing.ContainsKey(thing.ThingID))
+                    continue;
+
+                var snap = RimWorldItemSnapshotBuilder.BuildSnapshot(thing, ctx);
+                if (snap != null)
+                {
+                    idToThing[thing.ThingID] = thing;
+                    snapshots.Add(snap);
+                }
+            }
+        }
+
+        public void ExecuteConfirmedAbsorption(AbsorptionDryRunReport report, Dictionary<string, Thing> idToThing)
+        {
+            if (report == null || report.EligibleItems.Count == 0 || Map == null)
+                return;
+
+            var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
+            var quarantined = new List<Thing>(report.EligibleItems.Count);
+            var tagDelta = new TagDelta();
+            float actualMarketValue = 0f;
+
+            for (int i = 0; i < report.EligibleItems.Count; i++)
+            {
+                var snap = report.EligibleItems[i];
+                if (!idToThing.TryGetValue(snap.ItemId, out var thing))
+                    continue;
+
+                if (thing == null || thing.Destroyed || !thing.Spawned)
+                    continue;
+
+                // Single-owner handoff: DeSpawn from map without destroying, move into Undo quarantine buffer
+                thing.DeSpawn(DestroyMode.Vanish);
+                quarantined.Add(thing);
+
+                actualMarketValue += snap.TotalMarketValue;
+                tagDelta.Add(snap.TagCategory, snap.TotalMarketValue);
+            }
+
+            if (quarantined.Count == 0)
+                return;
+
+            float actualChargeDelta = actualMarketValue / Math.Max(1f, config.MarketValuePerSpin);
+            int currentTick = Find.TickManager?.TicksGame ?? 0;
+
+            _undoBuffer.EnqueueBatch(
+                quarantined,
+                actualChargeDelta,
+                tagDelta,
+                currentTick,
+                config.UndoTimeoutSeconds,
+                config.MaxUndoBatches,
+                FinalizeDestroyThing);
+
+            _tracker.AddAbsorption(actualChargeDelta, tagDelta);
+            ScrapSlotVfx.PlayStop(0.95f);
+            FleckMaker.ThrowMicroSparks(DrawPos, Map);
+        }
+
+        public void ExecuteUndoLatest()
+        {
+            if (!_undoBuffer.HasPendingUndo || Map == null)
+                return;
+
+            IntVec3 dropCell = InteractionCell.IsValid && InteractionCell.InBounds(Map) ? InteractionCell : Position;
+            var batch = _undoBuffer.UndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
+            if (batch != null)
+            {
+                _tracker.RevertAbsorption(batch.SpinChargeDelta, batch.TagDelta);
+                ScrapSlotVfx.PlayTick(1.15f);
+            }
+        }
+
+        /// <summary>
+        /// Finalizes any pending Undo batches before spinning so absorbed items cannot be double-dipped.
+        /// </summary>
+        public void FinalizePendingUndoBeforeSpin()
+        {
+            if (_undoBuffer.HasPendingUndo)
+            {
+                _undoBuffer.FlushAllForSpin(FinalizeDestroyThing);
+            }
+        }
+
+        public override IEnumerable<Gizmo> GetGizmos()
+        {
+            foreach (var g in base.GetGizmos())
+                yield return g;
+
+            var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
+            var designatedZone = ResolveDesignatedZone();
+            bool hasInputTarget = !config.DesignatedZoneOnly || designatedZone != null || CollectAdjacentHopperCells().Count > 0;
+
+            // 1. Absorb Scrap Gizmo
+            var absorbCmd = new Command_Action
+            {
+                defaultLabel = "ScrapSlot_Gizmo_Absorb".Translate(),
+                defaultDesc = "ScrapSlot_Gizmo_AbsorbDesc".Translate(),
+                icon = ContentFinder<Texture2D>.Get("UI/ScrapSlot/Icon_Scrap", false) ?? BaseContent.BadTex,
+                action = () =>
+                {
+                    var (report, idToThing) = RunDryRunScan();
+                    if (report.EligibleItems.Count == 0)
+                    {
+                        Messages.Message("ScrapSlot_DryRun_Empty".Translate(), this, MessageTypeDefOf.RejectInput, false);
+                        return;
+                    }
+
+                    if (config.SkipDryRunConfirmation)
+                    {
+                        ExecuteConfirmedAbsorption(report, idToThing);
+                    }
+                    else
+                    {
+                        Find.WindowStack.Add(new Dialog_AbsorbDryRun(this, report, idToThing));
+                    }
+                }
+            };
+            if (!IsPowered)
+                absorbCmd.Disable("ScrapSlot_Gizmo_NoPower".Translate());
+            else if (!hasInputTarget)
+                absorbCmd.Disable("ScrapSlot_Gizmo_NoZone".Translate());
+            yield return absorbCmd;
+
+            // 2. Open 3x1 Slot UI Gizmo
+            var openSlotCmd = new Command_Action
+            {
+                defaultLabel = "ScrapSlot_Gizmo_OpenSlot".Translate(),
+                defaultDesc = "ScrapSlot_Gizmo_OpenSlotDesc".Translate(),
+                icon = ContentFinder<Texture2D>.Get("UI/ScrapSlot/Icon_Prism", false) ?? BaseContent.BadTex,
+                action = () => Find.WindowStack.Add(new Dialog_ScrapSlotMachine(this))
+            };
+            if (!IsPowered)
+                openSlotCmd.Disable("ScrapSlot_Gizmo_NoPower".Translate());
+            yield return openSlotCmd;
+
+            // 3. Link Designated Input Zone Gizmo
+            yield return new Command_Action
+            {
+                defaultLabel = "ScrapSlot_Gizmo_SelectZone".Translate(),
+                defaultDesc = "ScrapSlot_Gizmo_SelectZoneDesc".Translate(),
+                icon = ContentFinder<Texture2D>.Get("UI/Designators/ZoneCreate_Stockpile", false) ?? BaseContent.BadTex,
+                action = OpenZoneSelectionMenu
+            };
+
+            // 4. Undo Last Absorb Gizmo (shown whenever Undo quarantine buffer is non-empty)
+            if (_undoBuffer.HasPendingUndo)
+            {
+                int count = _undoBuffer.Batches[_undoBuffer.BatchCount - 1].QuarantinedItems.Count;
+                yield return new Command_Action
+                {
+                    defaultLabel = "ScrapSlot_Gizmo_Undo".Translate(count),
+                    defaultDesc = "ScrapSlot_Gizmo_UndoDesc".Translate(),
+                    icon = ContentFinder<Texture2D>.Get("UI/Buttons/Rename", false) ?? BaseContent.BadTex,
+                    action = ExecuteUndoLatest
+                };
+            }
+        }
+
+        private void OpenZoneSelectionMenu()
+        {
+            if (Map?.zoneManager == null)
+                return;
+
+            var options = new List<FloatMenuOption>
+            {
+                new FloatMenuOption("ScrapSlot_Inspect_ZoneNone".Translate(), () => SetDesignatedInputZone(null))
+            };
+
+            var zones = Map.zoneManager.AllZones;
+            for (int i = 0; i < zones.Count; i++)
+            {
+                if (zones[i] is Zone_Stockpile sp)
+                {
+                    var captured = sp;
+                    options.Add(new FloatMenuOption(captured.label, () => SetDesignatedInputZone(captured)));
+                }
+            }
+
+            Find.WindowStack.Add(new FloatMenu(options));
+        }
+
+        public override string GetInspectString()
+        {
+            var sb = new StringBuilder();
+            string baseStr = base.GetInspectString();
+            if (!string.IsNullOrEmpty(baseStr))
+            {
+                sb.AppendLine(baseStr);
+            }
+
+            sb.AppendLine("ScrapSlot_Inspect_Charge".Translate((_tracker.SpinCharge * 100f).ToString("F0") + "%", _tracker.AvailableSpins));
+            sb.AppendLine("ScrapSlot_Inspect_Pity".Translate((_tracker.PityGauge * 100f).ToString("F1") + "%"));
+
+            var zone = ResolveDesignatedZone();
+            sb.AppendLine("ScrapSlot_Inspect_Zone".Translate(zone != null ? zone.label : "ScrapSlot_Inspect_ZoneNone".Translate().ToString()));
+
+            var (w, a, m, o) = _tracker.GetTagRatios();
+            sb.AppendLine("ScrapSlot_Inspect_TagBias".Translate(
+                Mathf.RoundToInt(w * 100f),
+                Mathf.RoundToInt(a * 100f),
+                Mathf.RoundToInt(m * 100f),
+                Mathf.RoundToInt(o * 100f)));
+
+            if (_undoBuffer.HasPendingUndo)
+            {
+                int currentTick = Find.TickManager?.TicksGame ?? 0;
+                int secs = _undoBuffer.GetRemainingSecondsForLatest(currentTick);
+                sb.Append("ScrapSlot_Inspect_UndoPending".Translate(_undoBuffer.BatchCount, _undoBuffer.TotalQuarantinedItemCount, secs));
+            }
+
+            return sb.ToString().TrimEnd();
+        }
+
+        private static void FinalizeDestroyThing(Thing thing)
+        {
+            if (thing != null && !thing.Destroyed)
+            {
+                thing.Destroy(DestroyMode.Vanish);
+            }
+        }
+
+        private static void RestoreThingToMap(Thing thing, Map map, IntVec3 dropCell)
+        {
+            if (thing == null || thing.Destroyed || map == null)
+                return;
+
+            GenPlace.TryPlaceThing(thing, dropCell, map, ThingPlaceMode.Near);
+        }
+    }
+}

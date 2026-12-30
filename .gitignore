@@ -1,0 +1,11 @@
+# Build artifacts
+Source/**/bin/
+Source/**/obj/
+Tests/**/bin/
+Tests/**/obj/
+*.user
+*.suo
+.vs/
+.idea/
+*.DS_Store
+TestResults/

@@ -1,0 +1,291 @@
+using System;
+using System.Collections.Generic;
+
+namespace ScrapSlot.Core
+{
+    /// <summary>
+    /// Enforces all 4 anti-deletion safety layers deterministically.
+    /// Hard exclusions and storage/forbid protections CANNOT be bypassed by user filter settings.
+    /// </summary>
+    public static class ItemSafetyEvaluator
+    {
+        /// <summary>
+        /// Known benign vanilla ThingComp type names that do not carry custom mod state.
+        /// Any Thing carrying a Comp NOT in this allowlist is conservatively excluded.
+        /// </summary>
+        private static readonly HashSet<string> BenignCompAllowlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Verse.CompQuality",
+            "Verse.CompColorable",
+            "Verse.CompColorableUtility",
+            "RimWorld.CompStyleable",
+            "RimWorld.CompForbiddable",
+            "Verse.CompEquippable",
+            "RimWorld.CompApparelVerbOwner",
+            "RimWorld.CompApparelVerbOwner_Charged",
+            "RimWorld.CompApparelReloadable",
+            "RimWorld.CompArt",
+            "RimWorld.CompRottable",
+            "RimWorld.CompGeneratedNames",
+            "RimWorld.CompBiocodable",
+            "RimWorld.CompUseEffect",
+            "RimWorld.CompCauseGameCondition",
+            "Verse.CompHeatPusher",
+            "RimWorld.CompInspectString",
+            "RimWorld.CompQuality",
+            "RimWorld.CompColorable",
+            "CompQuality",
+            "CompColorable",
+            "CompStyleable",
+            "CompForbiddable",
+            "CompEquippable",
+            "CompApparelVerbOwner",
+            "CompArt",
+            "CompRottable",
+            "CompGeneratedNames",
+            "CompBiocodable",
+            "CompEquippableAbility",
+            "CompEquippableAbilityReloadable",
+            "CompApparelSmokepop",
+            "CompShield"
+        };
+
+        /// <summary>
+        /// Known storage mod container type substrings (Neat Storage, Adaptive Storage, LWM Deep Storage, etc.).
+        /// </summary>
+        private static readonly string[] ProtectedStorageTypeTokens =
+        {
+            "Building_Storage",
+            "AdaptiveStorage",
+            "NeatStorage",
+            "DeepStorage",
+            "LWM",
+            "CompStorage",
+            "ThingClass_Storage",
+            "ASF.",
+            "Storage"
+        };
+
+        /// <summary>
+        /// DefNames that are unconditionally hard-excluded (raw materials, serums, archotech, high-tier medicine, silver/gold).
+        /// </summary>
+        private static readonly HashSet<string> HardExcludedDefNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "Silver",
+            "Gold",
+            "Steel",
+            "Plasteel",
+            "Uranium",
+            "Jade",
+            "WoodLog",
+            "Chemfuel",
+            "Neutroamine",
+            "ComponentIndustrial",
+            "ComponentSpacer",
+            "MedicineUltratech",
+            "MedicineIndustrial",
+            "MedicineHerbal",
+            "MechSerumHealer",
+            "MechSerumResurrector",
+            "Luciferium",
+            "ArchotechEye",
+            "ArchotechArm",
+            "ArchotechLeg",
+            "AIPersonaCore",
+            "TechprofSubpersonaCore",
+            "SubcoreBasic",
+            "SubcoreRegular",
+            "SubcoreHigh"
+        };
+
+        public static bool IsProtectedDefName(string defName)
+        {
+            if (string.IsNullOrEmpty(defName))
+                return true;
+
+            if (HardExcludedDefNames.Contains(defName))
+                return true;
+
+            if (defName.IndexOf("Archotech", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("MechSerum", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("Artifact", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("Relic", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("PersonaCore", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("PsychicShock", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("PsychicInsanity", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("Vanometric", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                defName.IndexOf("InfiniteChemreactor", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        public static bool HasUnknownCustomComp(IReadOnlyList<string> compTypeNames)
+        {
+            if (compTypeNames == null || compTypeNames.Count == 0)
+                return false;
+
+            for (int i = 0; i < compTypeNames.Count; i++)
+            {
+                string compName = compTypeNames[i];
+                if (string.IsNullOrWhiteSpace(compName))
+                    continue;
+
+                if (BenignCompAllowlist.Contains(compName))
+                    continue;
+
+                // Also allow simple short name match if full namespace is Verse.* or RimWorld.*
+                int lastDot = compName.LastIndexOf('.');
+                if (lastDot > 0)
+                {
+                    string ns = compName.Substring(0, lastDot);
+                    string shortName = compName.Substring(lastDot + 1);
+                    if ((ns == "Verse" || ns == "RimWorld") && BenignCompAllowlist.Contains(shortName))
+                        continue;
+                }
+
+                // Unknown or third-party custom Comp -> protect item by default
+                return true;
+            }
+
+            return false;
+        }
+
+        public static bool IsProtectedStorageContainerType(string storageContainerTypeName)
+        {
+            if (string.IsNullOrWhiteSpace(storageContainerTypeName))
+                return false;
+
+            for (int i = 0; i < ProtectedStorageTypeTokens.Length; i++)
+            {
+                if (storageContainerTypeName.IndexOf(ProtectedStorageTypeTokens[i], StringComparison.OrdinalIgnoreCase) >= 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        public static SafetyRejectReason Evaluate(ItemSafetySnapshot item, ScrapSlotConfig config)
+        {
+            if (item == null)
+                return SafetyRejectReason.HardExcluded_ZeroOrNegativeValue;
+
+            // --- Layer 2: Hard Exclusions (cannot be overridden by filter settings) ---
+            if (item.IsQuestRelated)
+                return SafetyRejectReason.HardExcluded_Quest;
+
+            if (item.IsBonded)
+                return SafetyRejectReason.HardExcluded_Bonded;
+
+            if (item.IsUniqueOrNamed)
+                return SafetyRejectReason.HardExcluded_UniqueOrNamed;
+
+            if (item.IsHeldByPawn)
+                return SafetyRejectReason.HardExcluded_HeldByPawn;
+
+            if (item.IsTraderItem)
+                return SafetyRejectReason.HardExcluded_TraderItem;
+
+            if (item.IsBuildingOrMinified)
+                return SafetyRejectReason.HardExcluded_BuildingOrMinified;
+
+            if (item.IsProtectedCategoryOrResource || IsProtectedDefName(item.DefName))
+                return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
+
+            if (HasUnknownCustomComp(item.CompTypeNames))
+                return SafetyRejectReason.HardExcluded_UnknownCustomComp;
+
+            if (item.TotalMarketValue <= 0f || item.StackCount <= 0)
+                return SafetyRejectReason.HardExcluded_ZeroOrNegativeValue;
+
+            // --- Layer 4: Forbid, Designated Zone & Storage Protection ---
+            if (item.IsForbidden)
+                return SafetyRejectReason.Protected_Forbidden;
+
+            bool inExplicitInput = item.IsInDesignatedInputZone || item.IsInAdjacentInputHopper;
+
+            if (config.DesignatedZoneOnly && !inExplicitInput)
+                return SafetyRejectReason.Protected_OutsideDesignatedZone;
+
+            // Even in radius mode, NEVER touch items inside Neat Storage / Adaptive Storage / Building_Storage
+            // unless it is explicitly the adjacent input hopper.
+            if (!item.IsInAdjacentInputHopper)
+            {
+                if (item.IsInStorageBuilding || IsProtectedStorageContainerType(item.StorageContainerTypeName))
+                    return SafetyRejectReason.Protected_StorageBuildingOrMod;
+            }
+
+            // Never touch Home Area high-priority / important stockpiles in radius mode
+            // unless the user explicitly designated that exact zone as the input zone.
+            if (!inExplicitInput && item.IsInHomeImportantStockpile)
+                return SafetyRejectReason.Protected_HomeImportantStockpile;
+
+            // --- Default Junk Filter (ON by default, user-editable) ---
+            // Spec: Tainted OR (HP <= 60% AND Awful..Normal)
+            if (config.UseDefaultJunkFilter)
+            {
+                bool matchesTainted = item.IsTainted;
+                bool matchesLowHpLowQuality =
+                    item.UsesHitPoints &&
+                    item.HitPointsRatio <= 0.6001f &&
+                    item.Quality >= ScrapItemQuality.Awful &&
+                    item.Quality <= ScrapItemQuality.Normal;
+
+                if (!matchesTainted && !matchesLowHpLowQuality)
+                    return SafetyRejectReason.FilteredOut_DefaultJunkFilter;
+            }
+
+            return SafetyRejectReason.Allowed;
+        }
+
+        /// <summary>
+        /// Layer 1: Pure Dry-Run evaluation of a candidate batch with zero side effects.
+        /// </summary>
+        public static AbsorptionDryRunReport EvaluateBatch(IEnumerable<ItemSafetySnapshot> candidates, ScrapSlotConfig config)
+        {
+            var report = new AbsorptionDryRunReport();
+            if (candidates == null || config == null)
+                return report;
+
+            float valuePerSpin = Math.Max(1f, config.MarketValuePerSpin);
+
+            foreach (var item in candidates)
+            {
+                var reason = Evaluate(item, config);
+                if (reason == SafetyRejectReason.Allowed)
+                {
+                    report.EligibleItems.Add(item);
+                    report.TotalMarketValue += item.TotalMarketValue;
+                    switch (item.TagCategory)
+                    {
+                        case ScrapTagCategory.Weapon:
+                            report.WeaponCount += item.StackCount;
+                            break;
+                        case ScrapTagCategory.Apparel:
+                            report.ApparelCount += item.StackCount;
+                            break;
+                        case ScrapTagCategory.MechTech:
+                            report.MechTechCount += item.StackCount;
+                            break;
+                        default:
+                            report.OtherCount += item.StackCount;
+                            break;
+                    }
+                }
+                else
+                {
+                    report.RejectedItems.Add(new SafetyEvaluationResult
+                    {
+                        Snapshot = item,
+                        Reason = reason
+                    });
+                }
+            }
+
+            report.SpinChargeDelta = report.TotalMarketValue / valuePerSpin;
+            return report;
+        }
+    }
+}
