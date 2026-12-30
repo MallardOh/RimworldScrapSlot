@@ -65,6 +65,8 @@
   <ScrapSlot_Setting_DesignatedOnly>지정된 고물 투입 존만 흡수 (기본 권장)</ScrapSlot_Setting_DesignatedOnly>
   <ScrapSlot_Setting_StrictDesignatedZone>지정 투입 존·호퍼에도 엄격 필터 적용 (기본 OFF: 올려둔 대부분 아이템 흡수)</ScrapSlot_Setting_StrictDesignatedZone>
   <ScrapSlot_Setting_ProtectArchotechInDesignatedZone>지정 투입 존에서 아코텍·치료/부활 혈청 보호 (기본 ON)</ScrapSlot_Setting_ProtectArchotechInDesignatedZone>
+  <ScrapSlot_Setting_AllowMechanoidCorpses>지정 투입 존에서 메카노이드 시체 흡수 허용 (기계·부품 태그, 기본 ON)</ScrapSlot_Setting_AllowMechanoidCorpses>
+  <ScrapSlot_Setting_AllowEnemyBiocoded>지정 투입 존에서 적군·타 세력 생체인증 장비 흡수 허용 (아군·결속 무기 보호, 기본 ON)</ScrapSlot_Setting_AllowEnemyBiocoded>
   <ScrapSlot_Setting_ProtectHomeNormal>반경 모드에서 홈 구역 보통(Normal) 이상 저장 구역 보호</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>기본 고물 필터 사용 (오염됨 OR 내구도 60% 이하 &amp; 하급~평범)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Dry-Run 미리보기 생략 (즉시 흡수 - 기본값 OFF)</ScrapSlot_Setting_InstantAbsorb>

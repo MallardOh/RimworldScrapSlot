@@ -159,9 +159,10 @@ namespace ScrapSlot
                 quality = (ScrapItemQuality)(int)qc;
             }
 
-            // Comp inspection (Bonded, Unique, CompArt, CompUseEffect, Unknown custom comps)
+            // Comp inspection (Bonded, EnemyBiocoded, Unique, CompArt, CompUseEffect, Unknown custom comps)
             // Uses ScanContext.ReusableUnknownCompBuffer to avoid per-item List allocations on benign vanilla items.
             bool isBonded = false;
+            bool isEnemyBiocoded = false;
             bool isUniqueOrNamed = false;
             bool hasUseEffect = false;
             IReadOnlyList<string> unknownComps = Array.Empty<string>();
@@ -182,7 +183,13 @@ namespace ScrapSlot
                     }
                     else if (comp is CompBiocodable biocodable && biocodable.Biocoded)
                     {
-                        isBonded = true;
+                        Pawn coded = biocodable.CodedPawn;
+                        bool isPlayerAlly = coded != null &&
+                            (coded.Faction == Faction.OfPlayer || coded.IsColonist || coded.IsSlaveOfColony);
+                        if (isPlayerAlly)
+                            isBonded = true;
+                        else
+                            isEnemyBiocoded = true;
                     }
                     else if (comp is CompArt art)
                     {
@@ -239,11 +246,28 @@ namespace ScrapSlot
             // Building / minified
             bool isBuildingOrMinified = thing is Building || thing is MinifiedThing || thing.def.building != null;
 
+            // Corpse inspection: separate dead mechanoid corpses (FleshType == Mechanoid) from human/animal corpses
+            bool isCorpse = thing is Corpse || thing.def.IsCorpse;
+            bool isMechanoidCorpse = false;
+            if (thing is Corpse corpse)
+            {
+                var raceProps = corpse.InnerPawn?.RaceProps;
+                isMechanoidCorpse = raceProps != null &&
+                    (raceProps.FleshType == FleshTypeDefOf.Mechanoid || raceProps.IsMechanoid);
+            }
+
             // Archotech / serums / artifacts / single-use CompUseEffect items
             bool isArchotechOrSerum = hasUseEffect || IsArchotechOrSerumThingDef(thing.def);
 
             // General protected categories (food, medicine, raw resources, drugs, etc.)
             bool isProtectedCategory = IsProtectedThingDef(thing.def);
+
+            // Market value (dead mechanoid corpses often report 0 MarketValue in vanilla; estimate from butcher products / body size)
+            float totalMarketValue = thing.MarketValue * thing.stackCount;
+            if (isMechanoidCorpse && totalMarketValue <= 0f && thing is Corpse mechCorpse)
+            {
+                totalMarketValue = EstimateMechanoidCorpseScrapValue(mechCorpse) * thing.stackCount;
+            }
 
             // Hit points
             bool usesHp = thing.def.useHitPoints && thing.MaxHitPoints > 0;
@@ -255,14 +279,17 @@ namespace ScrapSlot
                 DefName = thing.def.defName,
                 Label = thing.LabelCap,
                 StackCount = thing.stackCount,
-                TotalMarketValue = thing.MarketValue * thing.stackCount,
-                TagCategory = ClassifyTagCategory(thing.def),
+                TotalMarketValue = totalMarketValue,
+                TagCategory = isMechanoidCorpse ? ScrapTagCategory.MechTech : ClassifyTagCategory(thing.def),
                 IsQuestRelated = isQuest,
                 IsBonded = isBonded,
+                IsEnemyBiocoded = isEnemyBiocoded,
                 IsUniqueOrNamed = isUniqueOrNamed,
                 IsHeldByPawn = isHeldByPawn,
                 IsTraderItem = isTraderItem,
                 IsBuildingOrMinified = isBuildingOrMinified,
+                IsCorpse = isCorpse,
+                IsMechanoidCorpse = isMechanoidCorpse,
                 IsArchotechOrSerum = isArchotechOrSerum,
                 IsProtectedCategoryOrResource = isProtectedCategory,
                 CompTypeNames = unknownComps,
@@ -301,6 +328,32 @@ namespace ScrapSlot
             }
 
             return ScrapTagCategory.Other;
+        }
+
+        private static float EstimateMechanoidCorpseScrapValue(Corpse corpse)
+        {
+            Pawn inner = corpse?.InnerPawn;
+            if (inner == null)
+                return 50f;
+
+            float sum = 0f;
+            var products = inner.def?.butcherProducts;
+            if (products != null)
+            {
+                for (int i = 0; i < products.Count; i++)
+                {
+                    var prod = products[i];
+                    if (prod?.thingDef != null && prod.count > 0)
+                    {
+                        sum += prod.thingDef.BaseMarketValue * prod.count;
+                    }
+                }
+            }
+
+            if (sum > 0f)
+                return sum;
+
+            return Math.Max(25f, inner.BodySize * 60f);
         }
 
         private static bool IsArchotechOrSerumThingDef(ThingDef def)

@@ -67,10 +67,13 @@ namespace ScrapSlot.Core
         // Layer 2: Hard exclusions
         public bool IsQuestRelated { get; set; }
         public bool IsBonded { get; set; }
+        public bool IsEnemyBiocoded { get; set; }
         public bool IsUniqueOrNamed { get; set; }
         public bool IsHeldByPawn { get; set; }
         public bool IsTraderItem { get; set; }
         public bool IsBuildingOrMinified { get; set; }
+        public bool IsCorpse { get; set; }
+        public bool IsMechanoidCorpse { get; set; }
         public bool IsArchotechOrSerum { get; set; }
         public bool IsProtectedCategoryOrResource { get; set; }
         public IReadOnlyList<string> CompTypeNames { get; set; } = System.Array.Empty<string>();

@@ -14,6 +14,8 @@ namespace ScrapSlot
         public bool DesignatedZoneOnly = true;
         public bool StrictFilterInDesignatedZone = false;
         public bool ProtectArchotechAndSerumsInDesignatedZone = true;
+        public bool AllowMechanoidCorpsesInDesignatedZone = true;
+        public bool AllowEnemyBiocodedInDesignatedZone = true;
         public bool ProtectHomeNormalStockpiles = true;
         public bool UseDefaultJunkFilter = true;
         public bool SkipDryRunConfirmation = false;
@@ -32,6 +34,8 @@ namespace ScrapSlot
             Scribe_Values.Look(ref DesignatedZoneOnly, "designatedZoneOnly", true);
             Scribe_Values.Look(ref StrictFilterInDesignatedZone, "strictFilterInDesignatedZone", false);
             Scribe_Values.Look(ref ProtectArchotechAndSerumsInDesignatedZone, "protectArchotechAndSerumsInDesignatedZone", true);
+            Scribe_Values.Look(ref AllowMechanoidCorpsesInDesignatedZone, "allowMechanoidCorpsesInDesignatedZone", true);
+            Scribe_Values.Look(ref AllowEnemyBiocodedInDesignatedZone, "allowEnemyBiocodedInDesignatedZone", true);
             Scribe_Values.Look(ref ProtectHomeNormalStockpiles, "protectHomeNormalStockpiles", true);
             Scribe_Values.Look(ref UseDefaultJunkFilter, "useDefaultJunkFilter", true);
             Scribe_Values.Look(ref SkipDryRunConfirmation, "skipDryRunConfirmation", false);
@@ -49,6 +53,8 @@ namespace ScrapSlot
                 DesignatedZoneOnly = DesignatedZoneOnly,
                 StrictFilterInDesignatedZone = StrictFilterInDesignatedZone,
                 ProtectArchotechAndSerumsInDesignatedZone = ProtectArchotechAndSerumsInDesignatedZone,
+                AllowMechanoidCorpsesInDesignatedZone = AllowMechanoidCorpsesInDesignatedZone,
+                AllowEnemyBiocodedInDesignatedZone = AllowEnemyBiocodedInDesignatedZone,
                 ProtectHomeNormalStockpiles = ProtectHomeNormalStockpiles,
                 UseDefaultJunkFilter = UseDefaultJunkFilter,
                 SkipDryRunConfirmation = SkipDryRunConfirmation,
@@ -103,6 +109,8 @@ namespace ScrapSlot
             listing.CheckboxLabeled("ScrapSlot_Setting_DesignatedOnly".Translate(), ref Settings.DesignatedZoneOnly);
             listing.CheckboxLabeled("ScrapSlot_Setting_StrictDesignatedZone".Translate(), ref Settings.StrictFilterInDesignatedZone);
             listing.CheckboxLabeled("ScrapSlot_Setting_ProtectArchotechInDesignatedZone".Translate(), ref Settings.ProtectArchotechAndSerumsInDesignatedZone);
+            listing.CheckboxLabeled("ScrapSlot_Setting_AllowMechanoidCorpses".Translate(), ref Settings.AllowMechanoidCorpsesInDesignatedZone);
+            listing.CheckboxLabeled("ScrapSlot_Setting_AllowEnemyBiocoded".Translate(), ref Settings.AllowEnemyBiocodedInDesignatedZone);
             listing.CheckboxLabeled("ScrapSlot_Setting_ProtectHomeNormal".Translate(), ref Settings.ProtectHomeNormalStockpiles);
             listing.CheckboxLabeled("ScrapSlot_Setting_DefaultFilter".Translate(), ref Settings.UseDefaultJunkFilter);
             listing.CheckboxLabeled("ScrapSlot_Setting_InstantAbsorb".Translate(), ref Settings.SkipDryRunConfirmation);

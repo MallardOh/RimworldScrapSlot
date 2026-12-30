@@ -495,5 +495,203 @@ namespace ScrapSlot.Tests
             Assert.Equal(1, summary.UnknownCustomCompCount);
             Assert.Equal(0, summary.OtherCount);
         }
+
+        [Fact]
+        public void MechanoidCorpses_AllowedInDesignatedZoneAsMechTech_WhileHumanAndAnimalCorpsesExcluded()
+        {
+            var defaultCfg = new ScrapSlotConfig();
+            Assert.True(defaultCfg.AllowMechanoidCorpsesInDesignatedZone);
+
+            var mechCorpseInZone = new ItemSafetySnapshot
+            {
+                ItemId = "mech-corpse-1",
+                DefName = "Corpse_Mech_Scyther",
+                Label = "Dead Scyther",
+                StackCount = 1,
+                TotalMarketValue = 120f,
+                TagCategory = ScrapTagCategory.MechTech,
+                IsCorpse = true,
+                IsMechanoidCorpse = true,
+                IsProtectedCategoryOrResource = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(mechCorpseInZone, defaultCfg));
+
+            // Verify MechTech tag aggregation in Dry-Run report
+            var report = ItemSafetyEvaluator.EvaluateBatch(new[] { mechCorpseInZone }, defaultCfg);
+            Assert.Single(report.EligibleItems);
+            Assert.Equal(1, report.MechTechCount);
+
+            // Adjacent hopper also allowed
+            var mechCorpseInHopper = new ItemSafetySnapshot
+            {
+                ItemId = "mech-corpse-hopper",
+                DefName = "Corpse_Mech_Lancer",
+                StackCount = 1,
+                TotalMarketValue = 110f,
+                TagCategory = ScrapTagCategory.MechTech,
+                IsCorpse = true,
+                IsMechanoidCorpse = true,
+                IsProtectedCategoryOrResource = true,
+                IsInAdjacentInputHopper = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(mechCorpseInHopper, defaultCfg));
+
+            // Toggle OFF -> mechanoid corpse rejected
+            var disabledCfg = new ScrapSlotConfig { AllowMechanoidCorpsesInDesignatedZone = false };
+            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(mechCorpseInZone, disabledCfg));
+
+            // Radius mode (outside designated zone) -> mechanoid corpse rejected
+            var radiusCfg = new ScrapSlotConfig { DesignatedZoneOnly = false };
+            var mechCorpseOnGround = new ItemSafetySnapshot
+            {
+                ItemId = "mech-corpse-ground",
+                DefName = "Corpse_Mech_Centipede",
+                StackCount = 1,
+                TotalMarketValue = 250f,
+                TagCategory = ScrapTagCategory.MechTech,
+                IsCorpse = true,
+                IsMechanoidCorpse = true,
+                IsProtectedCategoryOrResource = true,
+                IsInDesignatedInputZone = false
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(mechCorpseOnGround, radiusCfg));
+
+            // Human & animal corpses are ALWAYS excluded even in designated zone
+            var humanCorpse = new ItemSafetySnapshot
+            {
+                ItemId = "human-corpse",
+                DefName = "Corpse_Human",
+                StackCount = 1,
+                TotalMarketValue = 200f,
+                IsCorpse = true,
+                IsMechanoidCorpse = false,
+                IsProtectedCategoryOrResource = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(humanCorpse, defaultCfg));
+
+            var animalCorpse = new ItemSafetySnapshot
+            {
+                ItemId = "animal-corpse",
+                DefName = "Corpse_Muffalo",
+                StackCount = 1,
+                TotalMarketValue = 180f,
+                IsCorpse = true,
+                IsMechanoidCorpse = false,
+                IsProtectedCategoryOrResource = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(animalCorpse, defaultCfg));
+        }
+
+        [Fact]
+        public void EnemyBiocodedItems_AllowedInDesignatedZone_WhileAllyBiocodedAndBladelinkAlwaysProtected()
+        {
+            var defaultCfg = new ScrapSlotConfig();
+            Assert.True(defaultCfg.AllowEnemyBiocodedInDesignatedZone);
+
+            // Enemy/other-faction biocoded weapon in designated zone -> Allowed
+            var enemyBiocoded = new ItemSafetySnapshot
+            {
+                ItemId = "enemy-bio-1",
+                DefName = "Gun_ChargeRifle",
+                Label = "Biocoded Charge Rifle",
+                StackCount = 1,
+                TotalMarketValue = 800f,
+                TagCategory = ScrapTagCategory.Weapon,
+                IsBonded = false,
+                IsEnemyBiocoded = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(enemyBiocoded, defaultCfg));
+
+            // Toggle OFF -> enemy biocoded rejected
+            var disabledCfg = new ScrapSlotConfig { AllowEnemyBiocodedInDesignatedZone = false };
+            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocoded, disabledCfg));
+
+            // Radius mode (outside designated zone) -> enemy biocoded rejected
+            var radiusCfg = new ScrapSlotConfig { DesignatedZoneOnly = false };
+            var enemyBiocodedGround = new ItemSafetySnapshot
+            {
+                ItemId = "enemy-bio-ground",
+                DefName = "Gun_ChargeRifle",
+                StackCount = 1,
+                TotalMarketValue = 800f,
+                IsBonded = false,
+                IsEnemyBiocoded = true,
+                IsInDesignatedInputZone = false
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocodedGround, radiusCfg));
+
+            // Player-faction (ally) biocoded item -> ALWAYS protected (IsBonded == true)
+            var allyBiocoded = new ItemSafetySnapshot
+            {
+                ItemId = "ally-bio-1",
+                DefName = "Gun_ChargeRifle",
+                StackCount = 1,
+                TotalMarketValue = 800f,
+                IsBonded = true,
+                IsEnemyBiocoded = false,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(allyBiocoded, defaultCfg));
+
+            // CompBladelinkWeapon -> ALWAYS protected (IsBonded == true)
+            var bladelink = new ItemSafetySnapshot
+            {
+                ItemId = "bladelink-1",
+                DefName = "MeleeWeapon_PersonaMonosword",
+                StackCount = 1,
+                TotalMarketValue = 2500f,
+                IsBonded = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(bladelink, defaultCfg));
+        }
+
+        [Fact]
+        public void DesignatedZone_AllowsRawMaterialsFoodAndTaintedApparel_WhileProtectingMasterworkArtAndUnique()
+        {
+            var defaultCfg = new ScrapSlotConfig();
+
+            var rawSteel = new ItemSafetySnapshot
+            {
+                ItemId = "dz-steel",
+                DefName = "Steel",
+                StackCount = 50,
+                TotalMarketValue = 95f,
+                IsProtectedCategoryOrResource = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(rawSteel, defaultCfg));
+
+            var taintedGoodApparel = new ItemSafetySnapshot
+            {
+                ItemId = "dz-tainted-good",
+                DefName = "Apparel_FlakJacket",
+                StackCount = 1,
+                TotalMarketValue = 160f,
+                TagCategory = ScrapTagCategory.Apparel,
+                IsTainted = true,
+                UsesHitPoints = true,
+                HitPointsRatio = 1.0f,
+                Quality = ScrapItemQuality.Good,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(taintedGoodApparel, defaultCfg));
+
+            var masterworkArt = new ItemSafetySnapshot
+            {
+                ItemId = "dz-masterwork-art",
+                DefName = "Apparel_Parka",
+                StackCount = 1,
+                TotalMarketValue = 600f,
+                IsUniqueOrNamed = true,
+                Quality = ScrapItemQuality.Masterwork,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_UniqueOrNamed, ItemSafetyEvaluator.Evaluate(masterworkArt, defaultCfg));
+        }
     }
 }

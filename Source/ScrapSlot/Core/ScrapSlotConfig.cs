@@ -14,6 +14,8 @@ namespace ScrapSlot.Core
         public bool DesignatedZoneOnly { get; set; } = true;
         public bool StrictFilterInDesignatedZone { get; set; } = false;
         public bool ProtectArchotechAndSerumsInDesignatedZone { get; set; } = true;
+        public bool AllowMechanoidCorpsesInDesignatedZone { get; set; } = true;
+        public bool AllowEnemyBiocodedInDesignatedZone { get; set; } = true;
         public bool ProtectHomeNormalStockpiles { get; set; } = true; // Protect Normal+ stockpiles in Home Area
         public bool UseDefaultJunkFilter { get; set; } = true;
         public bool SkipDryRunConfirmation { get; set; } = false;    // Default OFF (Dry-Run ON)

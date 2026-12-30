@@ -65,6 +65,8 @@
   <ScrapSlot_Setting_DesignatedOnly>Designated input zone only (recommended, safer)</ScrapSlot_Setting_DesignatedOnly>
   <ScrapSlot_Setting_StrictDesignatedZone>Use strict filter inside designated zone / hopper (default OFF: absorb most placed items)</ScrapSlot_Setting_StrictDesignatedZone>
   <ScrapSlot_Setting_ProtectArchotechInDesignatedZone>Protect Archotech &amp; healer/resurrector serums in designated zone (default ON)</ScrapSlot_Setting_ProtectArchotechInDesignatedZone>
+  <ScrapSlot_Setting_AllowMechanoidCorpses>Allow dead mechanoid corpses in designated zone / hopper (Mech/Tech tag, default ON)</ScrapSlot_Setting_AllowMechanoidCorpses>
+  <ScrapSlot_Setting_AllowEnemyBiocoded>Allow enemy/other-faction biocoded gear in designated zone / hopper (allies &amp; bladelinks protected, default ON)</ScrapSlot_Setting_AllowEnemyBiocoded>
   <ScrapSlot_Setting_ProtectHomeNormal>Protect Normal+ priority stockpiles in Home Area (radius mode)</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>Use default junk filter (Tainted OR HP &lt;= 60% &amp; Awful~Normal)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Skip Dry-Run confirmation popup (Instant Absorb - OFF by default)</ScrapSlot_Setting_InstantAbsorb>

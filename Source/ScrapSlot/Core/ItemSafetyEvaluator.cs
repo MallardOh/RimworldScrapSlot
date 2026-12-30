@@ -226,7 +226,12 @@ namespace ScrapSlot.Core
             if (item.IsQuestRelated)
                 return SafetyRejectReason.HardExcluded_Quest;
 
+            // Player-faction biocoded items and CompBladelinkWeapon (IsBonded == true) are ALWAYS protected.
             if (item.IsBonded)
+                return SafetyRejectReason.HardExcluded_Bonded;
+
+            // Enemy/other-faction biocoded items: allowed ONLY in designated zone/hopper when enabled (default ON).
+            if (item.IsEnemyBiocoded && (!inExplicitInput || !config.AllowEnemyBiocodedInDesignatedZone))
                 return SafetyRejectReason.HardExcluded_Bonded;
 
             if (item.IsUniqueOrNamed)
@@ -241,16 +246,27 @@ namespace ScrapSlot.Core
             if (item.IsBuildingOrMinified)
                 return SafetyRejectReason.HardExcluded_BuildingOrMinified;
 
+            // Corpses: human/animal corpses are ALWAYS excluded.
+            // Dead mechanoid corpses (FleshType == Mechanoid) are allowed ONLY in designated zone/hopper when enabled (default ON).
+            bool isAllowedMechanoidCorpse = false;
+            if (item.IsCorpse || item.IsMechanoidCorpse)
+            {
+                isAllowedMechanoidCorpse = item.IsMechanoidCorpse && inExplicitInput && config.AllowMechanoidCorpsesInDesignatedZone;
+                if (!isAllowedMechanoidCorpse)
+                    return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
+            }
+
             bool isArchotechOrSerum = item.IsArchotechOrSerum || IsArchotechOrSerumDefName(item.DefName);
             bool hasUseEffect = HasUseEffectComp(item.CompTypeNames);
 
             if (!useRelaxedDesignatedRules)
             {
                 // Radius mode (or strict designated zone mode): enforce full resource/category and custom Comp protections
-                if (isArchotechOrSerum || item.IsProtectedCategoryOrResource || IsProtectedDefName(item.DefName))
+                if (!isAllowedMechanoidCorpse &&
+                    (isArchotechOrSerum || item.IsProtectedCategoryOrResource || IsProtectedDefName(item.DefName)))
                     return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
 
-                if (HasUnknownCustomComp(item.CompTypeNames))
+                if (!isAllowedMechanoidCorpse && HasUnknownCustomComp(item.CompTypeNames))
                     return SafetyRejectReason.HardExcluded_UnknownCustomComp;
             }
             else if (config.ProtectArchotechAndSerumsInDesignatedZone)
@@ -290,7 +306,7 @@ namespace ScrapSlot.Core
             // --- Default Junk Filter ---
             // Relaxed in designated zone/hopper unless StrictFilterInDesignatedZone is enabled.
             // Enforced in radius mode whenever UseDefaultJunkFilter is ON.
-            if (config.UseDefaultJunkFilter && !useRelaxedDesignatedRules)
+            if (config.UseDefaultJunkFilter && !useRelaxedDesignatedRules && !isAllowedMechanoidCorpse)
             {
                 bool matchesTainted = item.IsTainted;
                 bool matchesLowHpLowQuality =
