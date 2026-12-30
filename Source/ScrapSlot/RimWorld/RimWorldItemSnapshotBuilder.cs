@@ -167,13 +167,23 @@ namespace ScrapSlot
                     }
                     else if (comp is CompBiocodable biocodable && biocodable.Biocoded)
                     {
+                        // Only confirmed hostile enemy pawns (non-null, non-colonist/slave/prisoner/quest-lodger, hostile faction)
+                        // are eligible as enemy-biocoded scrap. Null, friendly/neutral, prisoner, and player-coded gear stay protected.
                         Pawn coded = biocodable.CodedPawn;
-                        bool isPlayerAlly = coded != null &&
-                            (coded.Faction == Faction.OfPlayer || coded.IsColonist || coded.IsSlaveOfColony);
-                        if (isPlayerAlly)
-                            isBonded = true;
-                        else
+                        bool isConfirmedHostileEnemy =
+                            coded != null &&
+                            !coded.IsColonist &&
+                            !coded.IsSlaveOfColony &&
+                            !coded.IsPrisonerOfColony &&
+                            !coded.IsQuestLodger() &&
+                            coded.Faction != null &&
+                            coded.Faction != Faction.OfPlayer &&
+                            coded.Faction.HostileTo(Faction.OfPlayer);
+
+                        if (isConfirmedHostileEnemy)
                             isEnemyBiocoded = true;
+                        else
+                            isBonded = true;
                     }
                     else if (comp is CompArt art)
                     {

@@ -125,11 +125,14 @@ namespace ScrapSlot
                 {
                     var item = _report.EligibleItems[i];
                     float rowY = i * RowHeight;
-                    string line = "ScrapSlot_DryRun_ItemLine".Translate(
+                    string baseLine = "ScrapSlot_DryRun_ItemLine".Translate(
                         item.Label,
                         item.StackCount,
                         Mathf.RoundToInt(item.TotalMarketValue),
-                        LocalizeTagCategory(item.TagCategory));
+                        LocalizeTagCategory(item.TagCategory)).ToString();
+                    string line = item.IsEnemyBiocoded
+                        ? $"{baseLine} {"ScrapSlot_DryRun_EnemyBiocodedTag".Translate()}"
+                        : baseLine;
                     Widgets.Label(new Rect(4f, rowY, viewRect.width - 8f, 22f), line);
                 }
             }

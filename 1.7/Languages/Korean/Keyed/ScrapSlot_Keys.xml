@@ -47,6 +47,7 @@
   <ScrapSlot_DryRun_Reason_CustomComp>기타Comp {0}</ScrapSlot_DryRun_Reason_CustomComp>
   <ScrapSlot_DryRun_Reason_Other>기타 {0}</ScrapSlot_DryRun_Reason_Other>
   <ScrapSlot_DryRun_ItemLine>- {0} (×{1}, {2}은, {3})</ScrapSlot_DryRun_ItemLine>
+  <ScrapSlot_DryRun_EnemyBiocodedTag>[적 생체인증]</ScrapSlot_DryRun_EnemyBiocodedTag>
   <ScrapSlot_DryRun_Confirm>{0}개 흡수 실행</ScrapSlot_DryRun_Confirm>
   <ScrapSlot_DryRun_Cancel>취소</ScrapSlot_DryRun_Cancel>
   <ScrapSlot_DryRun_Empty>지정 투입 존이나 인접 호퍼에 흡수 가능한 고물이 없습니다.</ScrapSlot_DryRun_Empty>
@@ -54,10 +55,7 @@
   <!-- 슬롯 UI -->
   <ScrapSlot_UI_Title>고물 재조합기 (3×1 슬롯)</ScrapSlot_UI_Title>
   <ScrapSlot_UI_Spin1>1회 스핀</ScrapSlot_UI_Spin1>
-  <ScrapSlot_UI_SpinBet>{0}× 배율 스핀</ScrapSlot_UI_SpinBet>
   <ScrapSlot_UI_GuaranteedPrism>★ 확정 프리즘! ★</ScrapSlot_UI_GuaranteedPrism>
-  <ScrapSlot_UI_BetLever>베팅 배율:</ScrapSlot_UI_BetLever>
-  <ScrapSlot_UI_Pity1xNote>천장 100% · 1× 고정</ScrapSlot_UI_Pity1xNote>
   <ScrapSlot_UI_PityReset>초기화!</ScrapSlot_UI_PityReset>
   <ScrapSlot_UI_PityPreserved>천장 유지!</ScrapSlot_UI_PityPreserved>
   <ScrapSlot_UI_NotEnoughCharge>스핀 게이지가 100%(1회) 이상 필요합니다.</ScrapSlot_UI_NotEnoughCharge>

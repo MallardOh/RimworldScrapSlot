@@ -124,20 +124,19 @@ namespace ScrapSlot.Core
                     pool.PracticalSupplies.Add(c);
                 }
 
-                // Tier 2: Tactical Rare (weapons/apparel with quality, bionics, single-use artifacts)
-                bool eligibleRareGear = (c.IsWeapon || c.IsApparel) && c.HasQuality && c.BaseMarketValue >= 180f && c.BaseMarketValue <= 2500f;
+                // Tier 2: Tactical Rare (weapons/apparel with quality, bionics, single-use artifacts; excludes UniqueWeapons)
+                bool eligibleRareGear = !c.IsUniqueWeapon && (c.IsWeapon || c.IsApparel) && c.HasQuality && c.BaseMarketValue >= 180f && c.BaseMarketValue <= 2500f;
                 bool eligibleRareSpecial = (c.IsBionicOrImplant || c.IsSingleUseArtifact) && c.BaseMarketValue >= 250f && c.BaseMarketValue <= 2200f;
                 if (eligibleRareGear || eligibleRareSpecial)
                 {
                     pool.TacticalRares.Add(c);
                 }
 
-                // Tier 3: Prism Jackpot (archotech/serums, unique trait weapons, or top-tier weapons/apparel/mod items, capped at prismCap)
+                // Tier 3: Unique Weapons (exclusive to Lucky Natural Prism) vs Standard Prism Jackpots
                 bool withinPrismCap = c.BaseMarketValue <= prismCap;
                 if (c.IsUniqueWeapon && c.BaseMarketValue >= 200f && withinPrismCap)
                 {
                     pool.UniqueWeapons.Add(c);
-                    pool.PrismJackpots.Add(c);
                 }
                 else
                 {

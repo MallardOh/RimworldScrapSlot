@@ -61,7 +61,13 @@ namespace ScrapSlot
                 bool isSingleUseArtifact =
                     def.thingCategories != null && def.thingCategories.Exists(c => c.defName == "Artifacts");
 
-                bool isBionicOrImplant = def.isTechHediff && !isArchotechOrSerum;
+                bool isNaturalBodyPart =
+                    def.thingCategories != null && def.thingCategories.Exists(c => c.defName == "BodyPartsNatural");
+
+                bool isProstheticBodyPart =
+                    def.thingCategories != null && def.thingCategories.Exists(c => c.defName == "BodyPartsProsthetic");
+
+                bool isBionicOrImplant = def.isTechHediff && !isArchotechOrSerum && !isNaturalBodyPart && !isProstheticBodyPart;
                 bool isRelicDef = def.defName.IndexOf("Relic", StringComparison.OrdinalIgnoreCase) >= 0;
 
                 // Account for DefaultStuffFor market value variance on stuff-made gear so EV matches actual spawned items
@@ -93,7 +99,7 @@ namespace ScrapSlot
                     IsUniqueWeapon = isUniqueWeapon,
                     IsSingleUseArtifact = isSingleUseArtifact,
                     IsQuestOnlyOrDebug = isQuestOrDebug,
-                    IsUnstableOrBlacklisted = isRelicDef || def.IsCorpse || def.IsEgg,
+                    IsUnstableOrBlacklisted = isRelicDef || def.IsCorpse || def.IsEgg || isNaturalBodyPart,
                     IsBuildingOrCorpseOrPawn = isBuildingOrCorpse,
                     IsTradeable = def.tradeability != Tradeability.None
                 });

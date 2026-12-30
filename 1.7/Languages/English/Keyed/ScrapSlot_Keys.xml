@@ -47,6 +47,7 @@
   <ScrapSlot_DryRun_Reason_CustomComp>CustomComp {0}</ScrapSlot_DryRun_Reason_CustomComp>
   <ScrapSlot_DryRun_Reason_Other>Other {0}</ScrapSlot_DryRun_Reason_Other>
   <ScrapSlot_DryRun_ItemLine>- {0} (x{1}, {2} silver, {3})</ScrapSlot_DryRun_ItemLine>
+  <ScrapSlot_DryRun_EnemyBiocodedTag>[Enemy Biocoded]</ScrapSlot_DryRun_EnemyBiocodedTag>
   <ScrapSlot_DryRun_Confirm>Absorb {0} Items</ScrapSlot_DryRun_Confirm>
   <ScrapSlot_DryRun_Cancel>Cancel</ScrapSlot_DryRun_Cancel>
   <ScrapSlot_DryRun_Empty>No eligible scrap items found in the designated zone or adjacent hoppers.</ScrapSlot_DryRun_Empty>
@@ -54,10 +55,7 @@
   <!-- Slot UI -->
   <ScrapSlot_UI_Title>ScrapSlot 3x1 Recombinator</ScrapSlot_UI_Title>
   <ScrapSlot_UI_Spin1>Spin 1x</ScrapSlot_UI_Spin1>
-  <ScrapSlot_UI_SpinBet>Spin {0}x</ScrapSlot_UI_SpinBet>
   <ScrapSlot_UI_GuaranteedPrism>★ GUARANTEED PRISM! ★</ScrapSlot_UI_GuaranteedPrism>
-  <ScrapSlot_UI_BetLever>Bet multiplier:</ScrapSlot_UI_BetLever>
-  <ScrapSlot_UI_Pity1xNote>100% pity · 1x only</ScrapSlot_UI_Pity1xNote>
   <ScrapSlot_UI_PityReset>RESET!</ScrapSlot_UI_PityReset>
   <ScrapSlot_UI_PityPreserved>PITY KEPT!</ScrapSlot_UI_PityPreserved>
   <ScrapSlot_UI_NotEnoughCharge>Need at least 100% spin charge (1 spin).</ScrapSlot_UI_NotEnoughCharge>

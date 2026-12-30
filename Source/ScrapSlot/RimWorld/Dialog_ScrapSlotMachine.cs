@@ -44,9 +44,6 @@ namespace ScrapSlot
         private float _reel1StopAt = 0.68f;
         private float _reel2StopAt = 1.05f;
 
-        // Bet multiplier lever (1x / 3x / 5x)
-        private int _selectedBetMultiplier = 1;
-
         // Spoiler-free visual snapshots
         private float _displayedPity;
         private float _pityAnimStart;
@@ -82,7 +79,7 @@ namespace ScrapSlot
         private readonly Texture2D _iconScrap;
         private readonly Texture2D _iconPrism;
 
-        public override Vector2 InitialSize => new Vector2(640f, 515f);
+        public override Vector2 InitialSize => new Vector2(640f, 480f);
 
         public Dialog_ScrapSlotMachine(Building_ScrapSlot machine)
         {
@@ -304,9 +301,9 @@ namespace ScrapSlot
 
             if (targetMap == null)
             {
-                Log.Error($"[ScrapSlot] Cannot spawn reward '{outcome.RewardDef.DefName}' because machine map and fallback maps are null. Refunding {outcome.BetMultiplier} spin(s).");
+                Log.Error($"[ScrapSlot] Cannot spawn reward '{outcome.RewardDef.DefName}' because machine map and fallback maps are null. Refunding 1 spin.");
                 if (_machine != null)
-                    _machine.Tracker.SpinCharge += outcome.BetMultiplier;
+                    _machine.Tracker.SpinCharge += 1f;
                 Messages.Message("ScrapSlot_Spin_MapMissingRefund".Translate(), MessageTypeDefOf.RejectInput, false);
                 return;
             }
@@ -335,9 +332,9 @@ namespace ScrapSlot
             }
             else
             {
-                Log.Warning($"[ScrapSlot] Failed to place reward '{outcome.RewardDef.DefName}' on map; refunding {outcome.BetMultiplier} spin(s).");
+                Log.Warning($"[ScrapSlot] Failed to place reward '{outcome.RewardDef.DefName}' on map; refunding 1 spin.");
                 if (_machine != null)
-                    _machine.Tracker.SpinCharge += outcome.BetMultiplier;
+                    _machine.Tracker.SpinCharge += 1f;
                 Messages.Message("ScrapSlot_Spin_MapMissingRefund".Translate(), MessageTypeDefOf.RejectInput, false);
             }
         }
@@ -774,74 +771,17 @@ namespace ScrapSlot
             Text.Anchor = TextAnchor.UpperLeft;
             y += 26f;
 
-            // Bet Multiplier Lever (1x / 3x / 5x)
-            bool guaranteedPity = tracker.PityGauge >= 0.9999f;
-            if (guaranteedPity || tracker.AvailableSpins < _selectedBetMultiplier)
-            {
-                if (guaranteedPity)
-                    _selectedBetMultiplier = 1;
-                else if (tracker.AvailableSpins >= 3 && _selectedBetMultiplier == 5)
-                    _selectedBetMultiplier = 3;
-                else if (tracker.AvailableSpins < 3)
-                    _selectedBetMultiplier = 1;
-            }
-
-            float betLabelW = 130f;
-            float betBtnW = 86f;
-            float betGap = 8f;
-            float betRowX = inRect.x;
-            Text.Anchor = TextAnchor.MiddleLeft;
-            Widgets.Label(new Rect(betRowX, y, betLabelW, 28f), "ScrapSlot_UI_BetLever".Translate());
-            Text.Anchor = TextAnchor.UpperLeft;
-
-            int[] bets = { 1, 3, 5 };
-            for (int i = 0; i < bets.Length; i++)
-            {
-                int mult = bets[i];
-                Rect bRect = new Rect(betRowX + betLabelW + i * (betBtnW + betGap), y, betBtnW, 28f);
-                bool enabled = !_isAnimating && (!guaranteedPity || mult == 1) && (mult == 1 || tracker.AvailableSpins >= mult);
-                bool selected = _selectedBetMultiplier == mult;
-
-                if (selected)
-                    GUI.color = new Color(1f, 0.88f, 0.42f);
-                else if (!enabled)
-                    GUI.color = new Color(0.55f, 0.55f, 0.55f);
-                else
-                    GUI.color = Color.white;
-
-                if (Widgets.ButtonText(bRect, $"{mult}×", active: enabled))
-                {
-                    _selectedBetMultiplier = mult;
-                }
-            }
-            GUI.color = Color.white;
-
-            if (guaranteedPity)
-            {
-                float noteX = betRowX + betLabelW + 3 * (betBtnW + betGap) + 6f;
-                Text.Font = GameFont.Tiny;
-                Text.Anchor = TextAnchor.MiddleLeft;
-                GUI.color = new Color(1f, 0.90f, 0.40f);
-                Widgets.Label(new Rect(noteX, y, inRect.xMax - noteX, 28f), "ScrapSlot_UI_Pity1xNote".Translate());
-                Text.Font = GameFont.Small;
-                Text.Anchor = TextAnchor.UpperLeft;
-                GUI.color = Color.white;
-            }
-
-            // Bottom Action Bar: Spin (or Guaranteed Prism!) + Close
+            // Bottom Action Bar: 1x Spin (or Guaranteed Prism!) + Close
             float btnY = inRect.yMax - 64f;
             float closeW = 140f;
             float mainBtnW = inRect.width - closeW - 12f;
 
-            int effectiveBet = guaranteedPity ? 1 : _selectedBetMultiplier;
-            bool canSpin = !_isAnimating && _settlement.PendingCount == 0 && tracker.AvailableSpins >= effectiveBet && _machine.IsPowered;
+            bool canSpin = !_isAnimating && _settlement.PendingCount == 0 && tracker.AvailableSpins >= 1 && _machine.IsPowered;
 
             Rect spinBtnRect = new Rect(inRect.x, btnY, mainBtnW, 36f);
             string spinBtnLabel = pityReadyVisual
                 ? "ScrapSlot_UI_GuaranteedPrism".Translate().ToString()
-                : (effectiveBet > 1
-                    ? "ScrapSlot_UI_SpinBet".Translate(effectiveBet).ToString()
-                    : "ScrapSlot_UI_Spin1".Translate().ToString());
+                : "ScrapSlot_UI_Spin1".Translate().ToString();
 
             if (pityReadyVisual && canSpin)
             {
@@ -852,7 +792,7 @@ namespace ScrapSlot
 
             if (Widgets.ButtonText(spinBtnRect, spinBtnLabel, active: canSpin))
             {
-                ExecuteSpin(effectiveBet);
+                ExecuteSpin();
             }
 
             if (pityReadyVisual && canSpin)
@@ -964,14 +904,14 @@ namespace ScrapSlot
             };
         }
 
-        private void ExecuteSpin(int betMultiplier)
+        private void ExecuteSpin()
         {
             _machine.FinalizePendingUndoBeforeSpin();
             SyncVisualSnapshotsFromTracker();
 
             var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
             var pool = RimWorldDefPoolBuilder.GetOrBuildPool();
-            var outcome = SlotSpinEngine.ResolveSingleSpin(_machine.Tracker, pool, config, _rng, betMultiplier);
+            var outcome = SlotSpinEngine.ResolveSingleSpin(_machine.Tracker, pool, config, _rng);
             if (outcome != null)
             {
                 _settlement.EnqueueForPresentation(outcome, SettleOutcomeReward);
