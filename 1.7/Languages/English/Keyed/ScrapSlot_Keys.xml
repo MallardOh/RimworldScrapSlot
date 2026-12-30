@@ -62,6 +62,7 @@
   <ScrapSlot_UI_NotEnoughCharge>Need at least 100% spin charge (1 spin).</ScrapSlot_UI_NotEnoughCharge>
   <ScrapSlot_UI_Close>Close</ScrapSlot_UI_Close>
   <ScrapSlot_UI_NearMiss>NEAR MISS!</ScrapSlot_UI_NearMiss>
+  <ScrapSlot_UI_ReachTension>★ 2 MATCHED! FINAL REEL... ★</ScrapSlot_UI_ReachTension>
   <ScrapSlot_UI_Tier_Miss>Miss</ScrapSlot_UI_Tier_Miss>
   <ScrapSlot_UI_Tier_Supply>Practical Supply</ScrapSlot_UI_Tier_Supply>
   <ScrapSlot_UI_Tier_Rare>Tactical Rare</ScrapSlot_UI_Tier_Rare>

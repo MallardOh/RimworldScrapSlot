@@ -10,10 +10,8 @@ namespace ScrapSlot
     /// <summary>
     /// 3x1 single horizontal reel UI with automatic left->center->right stop,
     /// spoiler-free pity gauge snapshot + smooth reveal on reel 3 stop,
-    /// 1x/3x/5x bet lever (with 100% pity over-spend guard), 100% pity golden/rainbow highlight,
-    /// Prism Jackpot 2-3 item bundle celebration, and persistent mini-stats line.
-    /// Rewards are settled deterministically via SpinSettlementController at spin-commit time AND flushed
-    /// on PostClose() so closing the window mid-animation or pressing ESC can never evaporate rewards.
+    /// strong tier-differentiated feedback (Miss dim+shake / Supply teal pop / Rare purple wave+sparks / Prism blackout+flash+28 sparks),
+    /// 1x/3x/5x bet lever, 100% pity golden/rainbow highlight, and persistent mini-stats line.
     /// </summary>
     public sealed class Dialog_ScrapSlotMachine : Window
     {
@@ -27,14 +25,14 @@ namespace ScrapSlot
             public Color Color;
         }
 
-        private const int SparkCount = 28;
+        private const int MaxSparks = 28;
         private const float PityAnimDuration = 0.55f;
 
         private readonly Building_ScrapSlot _machine;
         private readonly System.Random _rng = new System.Random();
         private readonly SpinSettlementController _settlement = new SpinSettlementController();
         private readonly Dictionary<SpinOutcome, List<Thing>> _spawnedByOutcome = new Dictionary<SpinOutcome, List<Thing>>();
-        private readonly SparkParticle[] _sparks = new SparkParticle[SparkCount];
+        private readonly SparkParticle[] _sparks = new SparkParticle[MaxSparks];
 
         private SpinOutcome _activeOutcome;
         private SpinOutcome _lastFinishedOutcome;
@@ -49,7 +47,7 @@ namespace ScrapSlot
         // Bet multiplier lever (1x / 3x / 5x)
         private int _selectedBetMultiplier = 1;
 
-        // Spoiler-free visual snapshots (actual Tracker values update immediately at spin commit)
+        // Spoiler-free visual snapshots
         private float _displayedPity;
         private float _pityAnimStart;
         private float _pityAnimTarget;
@@ -62,9 +60,13 @@ namespace ScrapSlot
         private int _displayedTotalJackpots;
         private string _displayedLastJackpotLabel = string.Empty;
 
-        private float _jackpotCelebrationTimer;
-        private float _jackpotCelebrationElapsed;
-        private string _jackpotBannerText = string.Empty;
+        // Tier-differentiated celebration state
+        private SlotRewardTier _celebrationTier = SlotRewardTier.Miss;
+        private float _celebrationTimer;
+        private float _celebrationDuration;
+        private float _celebrationElapsed;
+        private int _activeSparkCount;
+        private string _bannerText = string.Empty;
 
         private readonly ReelSymbolKind[] _displayedSymbols =
         {
@@ -124,7 +126,7 @@ namespace ScrapSlot
             {
                 _pityAnimElapsed += dt;
                 float t = Mathf.Clamp01(_pityAnimElapsed / PityAnimDuration);
-                float eased = 1f - (1f - t) * (1f - t); // ease-out quad
+                float eased = 1f - (1f - t) * (1f - t);
                 _displayedPity = Mathf.Lerp(_pityAnimStart, _pityAnimTarget, eased);
                 if (t >= 1f)
                 {
@@ -142,12 +144,12 @@ namespace ScrapSlot
                 _pityPopupTimer = Mathf.Max(0f, _pityPopupTimer - dt);
             }
 
-            // Update jackpot celebration timer and sparkle particles
-            if (_jackpotCelebrationTimer > 0f)
+            // Update tier celebration timer and sparkle particles
+            if (_celebrationTimer > 0f)
             {
-                _jackpotCelebrationTimer = Mathf.Max(0f, _jackpotCelebrationTimer - dt);
-                _jackpotCelebrationElapsed += dt;
-                for (int i = 0; i < SparkCount; i++)
+                _celebrationTimer = Mathf.Max(0f, _celebrationTimer - dt);
+                _celebrationElapsed += dt;
+                for (int i = 0; i < _activeSparkCount; i++)
                 {
                     if (_sparks[i].Age < _sparks[i].Lifetime)
                     {
@@ -195,7 +197,6 @@ namespace ScrapSlot
                 }
             }
 
-            // Automatic sequential Left -> Center -> Right stop
             if (_stoppedReels == 0 && _animElapsed >= _reel0StopAt)
             {
                 StopReelAtIndex(0);
@@ -222,8 +223,11 @@ namespace ScrapSlot
             _reel1StopAt = 0.68f;
             _reel2StopAt = outcome.TriggersNearMissTension ? 1.78f : 1.05f;
             _statusLine = string.Empty;
-            _jackpotCelebrationTimer = 0f;
-            _jackpotBannerText = string.Empty;
+            _celebrationTimer = 0f;
+            _celebrationDuration = 0f;
+            _celebrationElapsed = 0f;
+            _activeSparkCount = 0;
+            _bannerText = string.Empty;
             _isPityAnimating = false;
             _pityPopupTimer = 0f;
         }
@@ -255,7 +259,7 @@ namespace ScrapSlot
                 _lastFinishedOutcome = finished;
                 _settlement.CompleteActive(SettleOutcomeReward);
 
-                // Trigger smooth pity reveal ONLY after reel 3 has stopped (zero spoiler!)
+                // Smooth pity reveal strictly after reel 3 stops (zero spoiler)
                 _pityAnimStart = _displayedPity;
                 _pityAnimTarget = finished.PityAfter;
                 _pityAnimElapsed = 0f;
@@ -272,7 +276,6 @@ namespace ScrapSlot
                     _pityPopupTimer = 1.9f;
                 }
 
-                // Reveal updated mini-stats now that reel 3 has stopped
                 if (_machine?.Tracker != null)
                 {
                     _displayedTotalSpins = _machine.Tracker.TotalSpinsExecuted;
@@ -284,10 +287,6 @@ namespace ScrapSlot
             }
         }
 
-        /// <summary>
-        /// Spawns the resolved reward bundle safely with map-fallback and bet-aware refund protection.
-        /// Invoked at most once per SpinOutcome via SpinSettlementController.
-        /// </summary>
         private void SettleOutcomeReward(SpinOutcome outcome)
         {
             if (outcome == null || outcome.RewardDef == null)
@@ -346,8 +345,15 @@ namespace ScrapSlot
             Thing mainSpawned = (spawnedList != null && spawnedList.Count > 0) ? spawnedList[0] : null;
             ScrapSlotVfx.TriggerWorldFeedback(_machine, outcome, mainSpawned);
 
+            _celebrationTier = outcome.Tier;
+            _celebrationElapsed = 0f;
+            _activeSparkCount = 0;
+            _bannerText = string.Empty;
+
             if (outcome.Tier == SlotRewardTier.Miss)
             {
+                _celebrationDuration = 0.28f;
+                _celebrationTimer = 0.28f;
                 int pityPct = Mathf.RoundToInt(outcome.PityDelta * 100f);
                 _statusLine = outcome.MissCategory switch
                 {
@@ -376,37 +382,61 @@ namespace ScrapSlot
                 ? "ScrapSlot_UI_WinLineBundle".Translate(tierText, itemLabel, bonusCount).ToString()
                 : "ScrapSlot_UI_WinLine".Translate(tierText, itemLabel).ToString();
 
-            if (outcome.Tier == SlotRewardTier.PrismJackpot)
+            if (outcome.Tier == SlotRewardTier.PracticalSupply)
             {
-                TriggerJackpotUiCelebration(itemLabel, bonusCount);
+                _celebrationDuration = 0.65f;
+                _celebrationTimer = 0.65f;
+            }
+            else if (outcome.Tier == SlotRewardTier.TacticalRare)
+            {
+                _celebrationDuration = 1.65f;
+                _celebrationTimer = 1.65f;
+                _bannerText = _statusLine;
+                SpawnSparks(14, isPrism: false);
+            }
+            else if (outcome.Tier == SlotRewardTier.PrismJackpot)
+            {
+                _celebrationDuration = 3.0f;
+                _celebrationTimer = 3.0f;
+                _bannerText = bonusCount > 0
+                    ? "ScrapSlot_UI_JackpotBigBannerBundle".Translate(itemLabel, bonusCount).ToString()
+                    : "ScrapSlot_UI_JackpotBigBanner".Translate(itemLabel).ToString();
+                SpawnSparks(MaxSparks, isPrism: true);
             }
         }
 
-        private void TriggerJackpotUiCelebration(string itemLabel, int bonusCount)
+        private void SpawnSparks(int count, bool isPrism)
         {
-            _jackpotCelebrationTimer = 3.0f;
-            _jackpotCelebrationElapsed = 0f;
-            _jackpotBannerText = bonusCount > 0
-                ? "ScrapSlot_UI_JackpotBigBannerBundle".Translate(itemLabel, bonusCount).ToString()
-                : "ScrapSlot_UI_JackpotBigBanner".Translate(itemLabel).ToString();
-
+            _activeSparkCount = Math.Min(count, MaxSparks);
             Vector2 origin = new Vector2(290f, 148f);
-            for (int i = 0; i < SparkCount; i++)
+            for (int i = 0; i < _activeSparkCount; i++)
             {
                 float angle = (float)(_rng.NextDouble() * Math.PI * 2.0);
-                float speed = 90f + (float)_rng.NextDouble() * 210f;
-                float hue = (float)(i % 6) / 6f;
-                Color c = (i % 2 == 0)
-                    ? Color.Lerp(Color.yellow, new Color(1f, 0.85f, 0.2f), (float)_rng.NextDouble())
-                    : Color.HSVToRGB(hue, 0.85f, 1f);
+                float speed = (isPrism ? 95f : 70f) + (float)_rng.NextDouble() * (isPrism ? 215f : 155f);
+                Color c;
+                if (isPrism)
+                {
+                    float hue = (float)(i % 6) / 6f;
+                    c = (i % 2 == 0)
+                        ? Color.Lerp(Color.yellow, new Color(1f, 0.85f, 0.2f), (float)_rng.NextDouble())
+                        : Color.HSVToRGB(hue, 0.85f, 1f);
+                }
+                else
+                {
+                    // Blue / violet / cyan palette for TacticalRare
+                    float t = (float)_rng.NextDouble();
+                    c = (i % 3 == 0)
+                        ? Color.Lerp(new Color(0.35f, 0.78f, 1.0f), new Color(0.55f, 0.90f, 1.0f), t)
+                        : Color.Lerp(new Color(0.45f, 0.42f, 1.0f), new Color(0.82f, 0.40f, 1.0f), t);
+                }
 
                 _sparks[i] = new SparkParticle
                 {
                     Pos = origin + new Vector2((float)(_rng.NextDouble() - 0.5) * 180f, (float)(_rng.NextDouble() - 0.5) * 40f),
-                    Vel = new Vector2(Mathf.Cos(angle) * speed, Mathf.Sin(angle) * speed - 60f),
+                    Vel = new Vector2(Mathf.Cos(angle) * speed, Mathf.Sin(angle) * speed - (isPrism ? 65f : 45f)),
                     Age = 0f,
-                    Lifetime = 0.75f + (float)_rng.NextDouble() * 1.15f,
-                    Size = 5f + (float)_rng.NextDouble() * 6f,
+                    Lifetime = (isPrism ? 0.75f : 0.55f) + (float)_rng.NextDouble() * (isPrism ? 1.15f : 0.65f),
+                    Size = (isPrism ? 5f : 4f) + (float)_rng.NextDouble() * (isPrism ? 6f : 4f),
                     Color = c
                 };
             }
@@ -450,12 +480,31 @@ namespace ScrapSlot
 
             y += 34f;
 
+            // Tier-differentiated celebration flags
+            bool celebrating = _celebrationTimer > 0f;
+            bool missActive = celebrating && _celebrationTier == SlotRewardTier.Miss;
+            bool supplyActive = celebrating && _celebrationTier == SlotRewardTier.PracticalSupply;
+            bool rareActive = celebrating && _celebrationTier == SlotRewardTier.TacticalRare;
+            bool jackpotActive = celebrating && _celebrationTier == SlotRewardTier.PrismJackpot;
+
+            // Miss subtle horizontal shake (first 0.15s)
+            float shakeX = 0f;
+            if (missActive && _celebrationElapsed < 0.15f)
+            {
+                float decay = 1f - (_celebrationElapsed / 0.15f);
+                shakeX = Mathf.Sin(_celebrationElapsed * 68f) * 5.5f * decay;
+            }
+
             // 3x1 Single Horizontal Reel Frame
-            Rect reelFrame = new Rect(inRect.x, y, inRect.width, 160f);
-            Widgets.DrawBoxSolid(reelFrame, new Color(0.10f, 0.11f, 0.14f, 0.95f));
+            Rect reelFrame = new Rect(inRect.x + shakeX, y, inRect.width, 160f);
+
+            // Prism momentary blackout before highlight (first 0.14s)
+            Color frameBg = (jackpotActive && _celebrationElapsed < 0.14f)
+                ? new Color(0.02f, 0.02f, 0.03f, 0.98f)
+                : new Color(0.10f, 0.11f, 0.14f, 0.95f);
+            Widgets.DrawBoxSolid(reelFrame, frameBg);
 
             bool nearMissGlow = _isAnimating && _stoppedReels == 2 && _activeOutcome != null && _activeOutcome.TriggersNearMissTension;
-            bool jackpotActive = _jackpotCelebrationTimer > 0f;
 
             if (jackpotActive)
             {
@@ -464,6 +513,22 @@ namespace ScrapSlot
                 Color rainbowGold = Color.Lerp(new Color(1f, 0.85f, 0.15f), Color.HSVToRGB(hue, 0.85f, 1f), pulse);
                 GUI.color = rainbowGold;
                 Widgets.DrawBox(reelFrame, 4);
+                GUI.color = Color.white;
+            }
+            else if (rareActive)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.realtimeSinceStartup * 12f);
+                Color rareGlow = Color.Lerp(new Color(0.30f, 0.58f, 1.0f), new Color(0.76f, 0.34f, 1.0f), pulse);
+                GUI.color = rareGlow;
+                Widgets.DrawBox(reelFrame, 3);
+                GUI.color = Color.white;
+            }
+            else if (supplyActive && _celebrationElapsed < 0.45f)
+            {
+                float fade = 1f - (_celebrationElapsed / 0.45f);
+                Color teal = new Color(0.22f, 0.90f, 0.86f, 0.55f + 0.45f * fade);
+                GUI.color = teal;
+                Widgets.DrawBox(reelFrame, 3);
                 GUI.color = Color.white;
             }
             else if (nearMissGlow)
@@ -488,22 +553,64 @@ namespace ScrapSlot
                 Widgets.DrawBox(reelFrame, 1);
             }
 
-            float bounceScale = 1f;
-            if (jackpotActive)
-            {
-                bounceScale = 1f + 0.16f * Mathf.Sin(_jackpotCelebrationElapsed * 15f) * Mathf.Exp(-_jackpotCelebrationElapsed * 1.8f);
-            }
-
+            // Draw the 3 reel cells with tier-specific bounce/pop scales
             float cellW = (reelFrame.width - 48f) / 3f;
             for (int r = 0; r < 3; r++)
             {
+                float scale = 1f;
+                if (jackpotActive)
+                {
+                    scale = 1f + 0.16f * Mathf.Sin(_celebrationElapsed * 15f) * Mathf.Exp(-_celebrationElapsed * 1.8f);
+                }
+                else if (rareActive)
+                {
+                    // Staggered sequential zoom pop left -> center -> right
+                    float localT = Mathf.Max(0f, _celebrationElapsed - r * 0.08f);
+                    scale = 1f + 0.11f * Mathf.Sin(localT * 16f) * Mathf.Exp(-localT * 3.6f);
+                }
+                else if (supplyActive)
+                {
+                    // Crisp light bounce pop
+                    scale = 1f + 0.065f * Mathf.Sin(_celebrationElapsed * 16f) * Mathf.Exp(-_celebrationElapsed * 4.8f);
+                }
+
+                bool cellHighlight = (r == 2 && nearMissGlow) || jackpotActive || rareActive || (supplyActive && _celebrationElapsed < 0.45f);
+                Color? cellTint = jackpotActive
+                    ? new Color(0.26f, 0.21f, 0.08f, 0.96f)
+                    : (rareActive
+                        ? new Color(0.15f, 0.14f, 0.28f, 0.96f)
+                        : (supplyActive && _celebrationElapsed < 0.45f
+                            ? new Color(0.10f, 0.22f, 0.23f, 0.96f)
+                            : (Color?)null));
+
                 Rect cellRect = new Rect(reelFrame.x + 12f + r * (cellW + 12f), reelFrame.y + 14f, cellW, reelFrame.height - 28f);
-                DrawReelCell(cellRect, r, _displayedSymbols[r], (r == 2 && nearMissGlow) || jackpotActive, jackpotActive ? bounceScale : 1f);
+                DrawReelCell(cellRect, r, _displayedSymbols[r], cellHighlight, scale, cellTint);
             }
 
-            if (jackpotActive)
+            // Tier-specific frame overlays
+            if (missActive)
             {
-                for (int i = 0; i < SparkCount; i++)
+                // Gray dimming overlay to visually calm Miss results
+                float dimAlpha = 0.34f * Mathf.Clamp01(_celebrationTimer / Mathf.Max(0.01f, _celebrationDuration));
+                Widgets.DrawBoxSolid(reelFrame, new Color(0.07f, 0.07f, 0.09f, dimAlpha));
+            }
+            else if (supplyActive && _celebrationElapsed < 0.35f)
+            {
+                // Subtle teal flash
+                float flashAlpha = 0.22f * (1f - _celebrationElapsed / 0.35f);
+                Widgets.DrawBoxSolid(reelFrame, new Color(0.25f, 0.95f, 0.92f, flashAlpha));
+            }
+            else if (jackpotActive && _celebrationElapsed < 0.15f)
+            {
+                // 0.15s white-gold impact flash for maximum Prism contrast
+                float flashAlpha = 0.62f * (1f - _celebrationElapsed / 0.15f);
+                Widgets.DrawBoxSolid(reelFrame, new Color(1.0f, 0.96f, 0.78f, flashAlpha));
+            }
+
+            // Sparkle particles (14 for TacticalRare, 28 for PrismJackpot)
+            if ((jackpotActive || rareActive) && _activeSparkCount > 0)
+            {
+                for (int i = 0; i < _activeSparkCount; i++)
                 {
                     var p = _sparks[i];
                     if (p.Age >= p.Lifetime) continue;
@@ -517,8 +624,8 @@ namespace ScrapSlot
 
             y += 168f;
 
-            // Jackpot Large Banner OR Near-Miss / Status Line
-            if (jackpotActive && !string.IsNullOrEmpty(_jackpotBannerText))
+            // Outcome Banner / Tag / Status Line
+            if (jackpotActive && !string.IsNullOrEmpty(_bannerText))
             {
                 Rect bannerRect = new Rect(inRect.x, y, inRect.width, 36f);
                 float hue = (Time.realtimeSinceStartup * 1.2f) % 1f;
@@ -529,11 +636,40 @@ namespace ScrapSlot
                 Text.Font = GameFont.Medium;
                 Text.Anchor = TextAnchor.MiddleCenter;
                 GUI.color = new Color(1f, 0.95f, 0.55f);
-                Widgets.Label(bannerRect, _jackpotBannerText);
+                Widgets.Label(bannerRect, _bannerText);
                 Text.Font = GameFont.Small;
                 GUI.color = Color.white;
                 Text.Anchor = TextAnchor.UpperLeft;
                 y += 40f;
+            }
+            else if (rareActive && !string.IsNullOrEmpty(_bannerText))
+            {
+                // Medium blue-purple tier banner for TacticalRare
+                Rect bannerRect = new Rect(inRect.x + 24f, y + 2f, inRect.width - 48f, 30f);
+                Widgets.DrawBoxSolid(bannerRect, new Color(0.14f, 0.12f, 0.28f, 0.95f));
+                GUI.color = new Color(0.55f, 0.48f, 1.0f);
+                Widgets.DrawBox(bannerRect, 2);
+                Text.Font = GameFont.Small;
+                Text.Anchor = TextAnchor.MiddleCenter;
+                GUI.color = new Color(0.84f, 0.80f, 1.0f);
+                Widgets.Label(bannerRect, _bannerText);
+                GUI.color = Color.white;
+                Text.Anchor = TextAnchor.UpperLeft;
+                y += 36f;
+            }
+            else if (supplyActive && !string.IsNullOrEmpty(_statusLine))
+            {
+                // Crisp teal item-name tag pill for PracticalSupply
+                Rect tagRect = new Rect(inRect.x + 60f, y + 2f, inRect.width - 120f, 26f);
+                Widgets.DrawBoxSolid(tagRect, new Color(0.08f, 0.20f, 0.21f, 0.92f));
+                GUI.color = new Color(0.25f, 0.88f, 0.85f);
+                Widgets.DrawBox(tagRect, 1);
+                Text.Anchor = TextAnchor.MiddleCenter;
+                GUI.color = new Color(0.76f, 0.98f, 0.96f);
+                Widgets.Label(tagRect, _statusLine);
+                GUI.color = Color.white;
+                Text.Anchor = TextAnchor.UpperLeft;
+                y += 32f;
             }
             else
             {
@@ -541,15 +677,19 @@ namespace ScrapSlot
                 {
                     GUI.color = Color.yellow;
                     Text.Anchor = TextAnchor.MiddleCenter;
-                    Widgets.Label(new Rect(inRect.x, y, inRect.width, 26f), "ScrapSlot_UI_NearMiss".Translate());
+                    Widgets.Label(new Rect(inRect.x, y, inRect.width, 26f), "ScrapSlot_UI_ReachTension".Translate());
                     Text.Anchor = TextAnchor.UpperLeft;
                     GUI.color = Color.white;
                 }
                 else if (!string.IsNullOrEmpty(_statusLine))
                 {
+                    GUI.color = (_lastFinishedOutcome?.Tier == SlotRewardTier.Miss)
+                        ? new Color(0.72f, 0.74f, 0.78f)
+                        : Color.white;
                     Text.Anchor = TextAnchor.MiddleCenter;
                     Widgets.Label(new Rect(inRect.x, y, inRect.width, 26f), _statusLine);
                     Text.Anchor = TextAnchor.UpperLeft;
+                    GUI.color = Color.white;
                 }
                 y += 30f;
             }
@@ -661,7 +801,7 @@ namespace ScrapSlot
                 Close();
             }
 
-            // Mini stats one-liner (persistent via Scribe)
+            // Mini stats one-liner
             string lastJpDisplay = string.IsNullOrEmpty(_displayedLastJackpotLabel)
                 ? "ScrapSlot_UI_StatsNone".Translate().ToString()
                 : _displayedLastJackpotLabel;
@@ -677,7 +817,7 @@ namespace ScrapSlot
             GUI.color = prevColor;
         }
 
-        private void DrawReelCell(Rect rect, int reelIndex, ReelSymbolKind symbol, bool highlight, float bounceScale)
+        private void DrawReelCell(Rect rect, int reelIndex, ReelSymbolKind symbol, bool highlight, float bounceScale, Color? customBg = null)
         {
             if (Mathf.Abs(bounceScale - 1f) > 0.001f)
             {
@@ -686,7 +826,8 @@ namespace ScrapSlot
                 rect = new Rect(rect.center.x - w * 0.5f, rect.center.y - h * 0.5f, w, h);
             }
 
-            Widgets.DrawBoxSolid(rect, highlight ? new Color(0.24f, 0.20f, 0.10f, 0.95f) : new Color(0.16f, 0.17f, 0.21f, 0.95f));
+            Color bg = customBg ?? (highlight ? new Color(0.24f, 0.20f, 0.10f, 0.95f) : new Color(0.16f, 0.17f, 0.21f, 0.95f));
+            Widgets.DrawBoxSolid(rect, bg);
             Widgets.DrawBox(rect, highlight ? 2 : 1);
 
             Texture2D icon;
@@ -761,8 +902,6 @@ namespace ScrapSlot
         private void ExecuteSpin(int betMultiplier)
         {
             _machine.FinalizePendingUndoBeforeSpin();
-
-            // Freeze pre-spin visual snapshots BEFORE committing the spin so nothing spoils the result mid-reel
             SyncVisualSnapshotsFromTracker();
 
             var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
@@ -770,7 +909,6 @@ namespace ScrapSlot
             var outcome = SlotSpinEngine.ResolveSingleSpin(_machine.Tracker, pool, config, _rng, betMultiplier);
             if (outcome != null)
             {
-                // Settle reward bundle immediately at spin-commit time; animation only delays visual reveal.
                 _settlement.EnqueueForPresentation(outcome, SettleOutcomeReward);
                 var next = _settlement.DequeueNextForAnimation();
                 if (next != null)

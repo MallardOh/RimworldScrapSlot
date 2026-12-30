@@ -36,6 +36,22 @@ namespace ScrapSlot
             ScrapSlotDefOf.ScrapSlot_ReelTension.PlayOneShotOnCamera();
         }
 
+        public static void PlaySupplyWin()
+        {
+            if (ScrapSlotDefOf.ScrapSlot_SupplyWin == null)
+                return;
+
+            ScrapSlotDefOf.ScrapSlot_SupplyWin.PlayOneShotOnCamera();
+        }
+
+        public static void PlayRareWin()
+        {
+            if (ScrapSlotDefOf.ScrapSlot_RareWin == null)
+                return;
+
+            ScrapSlotDefOf.ScrapSlot_RareWin.PlayOneShotOnCamera();
+        }
+
         public static void PlayJackpot()
         {
             if (ScrapSlotDefOf.ScrapSlot_Jackpot == null)
@@ -75,25 +91,32 @@ namespace ScrapSlot
             switch (outcome.Tier)
             {
                 case SlotRewardTier.Miss:
-                    FleckMaker.ThrowMicroSparks(drawPos, map);
-                    FleckMaker.ThrowSmoke(drawPos, map, 1.0f);
-                    PlayTick(0.85f);
+                    // Subdued miss feedback: soft smoke + muted reel_stop only
+                    FleckMaker.ThrowSmoke(drawPos, map, 0.9f);
+                    PlayStop(0.88f);
                     break;
 
                 case SlotRewardTier.PracticalSupply:
-                    FleckMaker.ThrowDustPuffThick(dropPos, map, 1.2f, Color.white);
-                    PlayStop(1.05f);
+                    // Crisp teal wave ring (works even while paused) + light sparkles in front of machine + coin chime
+                    machine.TriggerWinWorldWave(SlotRewardTier.PracticalSupply);
+                    FleckMaker.ThrowDustPuffThick(dropPos, map, 1.15f, new Color(0.55f, 0.95f, 0.95f));
+                    FleckMaker.ThrowMicroSparks(dropPos, map);
+                    FleckMaker.ThrowLightningGlow(dropPos, map, 1.15f);
+                    PlaySupplyWin();
                     break;
 
                 case SlotRewardTier.TacticalRare:
-                    FleckMaker.ThrowLightningGlow(dropPos, map, 1.8f);
-                    FleckMaker.ThrowMicroSparks(dropPos, map);
-                    FleckMaker.ThrowMicroSparks(drawPos, map);
-                    PlayStop(1.25f);
+                    // Magenta/blue wave rings (works even while paused) + short vertical light column + 0.35s micro shake + rare synth chime
+                    machine.TriggerWinWorldWave(SlotRewardTier.TacticalRare);
+                    SpawnRareLightColumn(drawPos, dropPos, map);
+                    machine.StartRareWorldShake(21); // ~0.35s at 60 TPS
+                    Find.CameraDriver?.shaker?.DoShake(0.28f);
+                    PlayRareWin();
                     break;
 
                 case SlotRewardTier.PrismJackpot:
-                    // Multi-beam gold & rainbow light columns + spark/fire bursts + ~1.2s camera micro-shake
+                    // Triple golden wave rings (works even while paused) + multi-beam light columns + 1.2s burst & shake + fanfare
+                    machine.TriggerWinWorldWave(SlotRewardTier.PrismJackpot);
                     SpawnPrismLightColumns(drawPos, dropPos, map);
                     machine.StartJackpotWorldCelebration(72); // ~1.2s at 60 TPS
                     Find.CameraDriver?.shaker?.DoShake(0.55f);
@@ -117,9 +140,19 @@ namespace ScrapSlot
             }
         }
 
+        private static void SpawnRareLightColumn(Vector3 machinePos, Vector3 dropPos, Map map)
+        {
+            for (int i = 0; i < 2; i++)
+            {
+                Vector3 beamPos = dropPos + new Vector3(0f, 0f, i * 0.40f);
+                FleckMaker.ThrowLightningGlow(beamPos, map, 1.9f - i * 0.25f);
+                FleckMaker.ThrowMicroSparks(beamPos, map);
+            }
+            FleckMaker.ThrowMicroSparks(machinePos, map);
+        }
+
         private static void SpawnPrismLightColumns(Vector3 machinePos, Vector3 dropPos, Map map)
         {
-            // Stacked vertical glow + sparks simulating gold/rainbow light columns above the machine & reward
             for (int i = 0; i < 4; i++)
             {
                 Vector3 beamPos = machinePos + new Vector3(0f, 0f, i * 0.45f);

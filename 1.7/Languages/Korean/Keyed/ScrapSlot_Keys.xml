@@ -62,6 +62,7 @@
   <ScrapSlot_UI_NotEnoughCharge>스핀 게이지가 100%(1회) 이상 필요합니다.</ScrapSlot_UI_NotEnoughCharge>
   <ScrapSlot_UI_Close>닫기</ScrapSlot_UI_Close>
   <ScrapSlot_UI_NearMiss>니어 미스!</ScrapSlot_UI_NearMiss>
+  <ScrapSlot_UI_ReachTension>★ 리치! 마지막 릴 주목! ★</ScrapSlot_UI_ReachTension>
   <ScrapSlot_UI_Tier_Miss>꽝</ScrapSlot_UI_Tier_Miss>
   <ScrapSlot_UI_Tier_Supply>실용 보급</ScrapSlot_UI_Tier_Supply>
   <ScrapSlot_UI_Tier_Rare>전술 희귀</ScrapSlot_UI_Tier_Rare>

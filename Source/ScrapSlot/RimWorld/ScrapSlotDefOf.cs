@@ -10,6 +10,8 @@ namespace ScrapSlot
         public static SoundDef ScrapSlot_ReelTick;
         public static SoundDef ScrapSlot_ReelStop;
         public static SoundDef ScrapSlot_ReelTension;
+        public static SoundDef ScrapSlot_SupplyWin;
+        public static SoundDef ScrapSlot_RareWin;
         public static SoundDef ScrapSlot_Jackpot;
 
         static ScrapSlotDefOf()

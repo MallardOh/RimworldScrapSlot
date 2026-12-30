@@ -55,6 +55,42 @@
   </SoundDef>
 
   <SoundDef>
+    <defName>ScrapSlot_SupplyWin</defName>
+    <context>Any</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/supply_win</clipPath>
+          </li>
+        </grains>
+        <volumeRange>50~58</volumeRange>
+        <pitchRange>0.98~1.02</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+
+  <SoundDef>
+    <defName>ScrapSlot_RareWin</defName>
+    <context>Any</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/rare_win</clipPath>
+          </li>
+        </grains>
+        <volumeRange>56~64</volumeRange>
+        <pitchRange>0.99~1.01</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+
+  <SoundDef>
     <defName>ScrapSlot_Jackpot</defName>
     <context>Any</context>
     <maxSimultaneous>2</maxSimultaneous>
