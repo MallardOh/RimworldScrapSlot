@@ -56,109 +56,12 @@ namespace ScrapSlot
         private readonly HashSet<IntVec3> _cachedHopperCells = new HashSet<IntVec3>();
         private int _hopperCacheTick = -9999;
 
-        // Multi-tick world celebration counters (unpaused ticks)
-        private int _jackpotVfxTicksRemaining;
-        private int _rareShakeTicksRemaining;
-
-        // Real-time expanding win wave ring state (animates smoothly even while game is paused)
-        private float _winWaveStartRealtime = -100f;
-        private float _winWaveDuration;
-        private SimpleColor _winWaveColor = SimpleColor.White;
-        private bool _winWaveRainbow;
-        private int _winWaveRings;
-
         public SpinGaugeAndTagTracker Tracker => _tracker;
         public UndoBufferManager<Thing> UndoBuffer => _undoBuffer;
         public Zone_Stockpile DesignatedInputZone => ResolveDesignatedZone();
 
         public bool IsPowered => _powerComp == null || _powerComp.PowerOn;
         public bool IsPityGuaranteedReady => _tracker.PityGauge >= 0.9999f;
-
-        public void StartJackpotWorldCelebration(int durationTicks = 72)
-        {
-            _jackpotVfxTicksRemaining = Math.Max(_jackpotVfxTicksRemaining, durationTicks);
-        }
-
-        public void StartRareWorldShake(int durationTicks = 21)
-        {
-            _rareShakeTicksRemaining = Math.Max(_rareShakeTicksRemaining, durationTicks);
-        }
-
-        public void TriggerWinWorldWave(SlotRewardTier tier, bool isLuckyNaturalPrism = false)
-        {
-            _winWaveRainbow = false;
-            switch (tier)
-            {
-                case SlotRewardTier.PracticalSupply:
-                    _winWaveColor = SimpleColor.Cyan;
-                    _winWaveDuration = 0.65f;
-                    _winWaveRings = 1;
-                    break;
-                case SlotRewardTier.TacticalRare:
-                    _winWaveColor = SimpleColor.Magenta;
-                    _winWaveDuration = 0.95f;
-                    _winWaveRings = 2;
-                    break;
-                case SlotRewardTier.PrismJackpot:
-                    if (isLuckyNaturalPrism)
-                    {
-                        _winWaveColor = SimpleColor.Yellow;
-                        _winWaveRainbow = true;
-                        _winWaveDuration = 1.75f;
-                        _winWaveRings = 4;
-                    }
-                    else
-                    {
-                        _winWaveColor = SimpleColor.Yellow;
-                        _winWaveDuration = 1.25f;
-                        _winWaveRings = 2;
-                    }
-                    break;
-                default:
-                    return;
-            }
-            _winWaveStartRealtime = Time.realtimeSinceStartup;
-        }
-
-        protected override void DrawAt(Vector3 drawLoc, bool flip = false)
-        {
-            base.DrawAt(drawLoc, flip);
-            float now = Time.realtimeSinceStartup;
-
-            // 1. 100% Pity Guaranteed golden aura ring (realtimeSinceStartup -> animates even when paused)
-            if (IsPityGuaranteedReady && IsPowered)
-            {
-                float pulse = 0.5f + 0.5f * Mathf.Sin(now * 4.8f);
-                float outerRadius = 1.18f + 0.14f * pulse;
-                float innerRadius = 0.96f + 0.08f * (1f - pulse);
-                Vector3 ringCenter = drawLoc + new Vector3(0f, 0.03f, 0f);
-                GenDraw.DrawCircleOutline(ringCenter, outerRadius, SimpleColor.Yellow);
-                GenDraw.DrawCircleOutline(ringCenter, innerRadius, SimpleColor.Yellow);
-            }
-
-            // 2. Tier-colored expanding win wave ring(s) (realtimeSinceStartup -> visible immediately even when paused)
-            float waveElapsed = now - _winWaveStartRealtime;
-            if (_winWaveDuration > 0f && waveElapsed >= 0f && waveElapsed < _winWaveDuration)
-            {
-                Vector3 waveCenter = drawLoc + new Vector3(0f, 0.04f, 0f);
-                for (int i = 0; i < _winWaveRings; i++)
-                {
-                    float delay = i * 0.14f;
-                    float localT = waveElapsed - delay;
-                    float localDur = _winWaveDuration - delay;
-                    if (localT < 0f || localDur <= 0.05f)
-                        continue;
-
-                    float u = Mathf.Clamp01(localT / localDur);
-                    float eased = 1f - (1f - u) * (1f - u);
-                    float radius = Mathf.Lerp(0.75f, 2.75f + i * 0.38f, eased);
-                    SimpleColor ringColor = _winWaveRainbow
-                        ? (i % 3 == 0 ? SimpleColor.Yellow : (i % 3 == 1 ? SimpleColor.Magenta : SimpleColor.Cyan))
-                        : _winWaveColor;
-                    GenDraw.DrawCircleOutline(waveCenter, radius, ringColor);
-                }
-            }
-        }
 
         public override void SpawnSetup(Map map, bool respawningAfterLoad)
         {
@@ -185,28 +88,6 @@ namespace ScrapSlot
             {
                 int currentTick = Find.TickManager?.TicksGame ?? 0;
                 _undoBuffer.TickExpire(currentTick, FinalizeDestroyThing);
-            }
-
-            if (_jackpotVfxTicksRemaining > 0)
-            {
-                _jackpotVfxTicksRemaining--;
-                if (_jackpotVfxTicksRemaining % 14 == 0 && Spawned && Map != null)
-                {
-                    ScrapSlotVfx.PulseJackpotWorldBurst(this);
-                }
-            }
-            else if (_rareShakeTicksRemaining > 0)
-            {
-                _rareShakeTicksRemaining--;
-                if (_rareShakeTicksRemaining % 10 == 0 && Spawned && Map != null)
-                {
-                    Find.CameraDriver?.shaker?.DoShake(0.22f);
-                }
-            }
-            else if (IsPityGuaranteedReady && IsPowered && this.IsHashIntervalTick(45) && Spawned && Map != null)
-            {
-                FleckMaker.ThrowLightningGlow(DrawPos, Map, 1.35f);
-                FleckMaker.ThrowMicroSparks(DrawPos, Map);
             }
         }
 
@@ -572,7 +453,6 @@ namespace ScrapSlot
 
             _tracker.AddAbsorption(actualChargeDelta, tagDelta);
             ScrapSlotVfx.PlayStop(0.95f);
-            FleckMaker.ThrowMicroSparks(DrawPos, Map);
         }
 
         public void ExecuteUndoLatest()

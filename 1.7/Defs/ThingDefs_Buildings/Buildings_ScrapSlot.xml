@@ -5,7 +5,6 @@
     <label>scrap recombinator</label>
     <description>An industrial scrap shredder and stochastic recombinator. Absorbs battlefield loot and junk from a designated input zone or adjacent hoppers, converts its market value into spin charge, and outputs compressed supplies, tactical gear, or prism jackpots via a 3x1 slot reel. Safe to add mid-save; deconstruct all units and clear undo buffers before removing this mod.</description>
     <thingClass>ScrapSlot.Building_ScrapSlot</thingClass>
-    <drawerType>MapMeshAndRealTime</drawerType>
     <graphicData>
       <texPath>Things/Building/ScrapSlot/ScrapSlot_Machine</texPath>
       <graphicClass>Graphic_Single</graphicClass>

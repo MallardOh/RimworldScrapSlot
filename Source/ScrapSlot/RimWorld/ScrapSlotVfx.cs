@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using RimWorld;
 using ScrapSlot.Core;
 using UnityEngine;
@@ -6,6 +7,11 @@ using Verse.Sound;
 
 namespace ScrapSlot
 {
+    /// <summary>
+    /// Handles all ScrapSlot SFX playback and jackpot message/LookTargets notifications.
+    /// Visual aura & celebration effects are rendered directly on Dialog_ScrapSlotMachine so they work
+    /// identically while paused or unpaused without world-tile Fleck clutter.
+    /// </summary>
     public static class ScrapSlotVfx
     {
         public static void PlayTick(float pitchFactor = 1f)
@@ -60,68 +66,29 @@ namespace ScrapSlot
             ScrapSlotDefOf.ScrapSlot_Jackpot.PlayOneShotOnCamera();
         }
 
-        /// <summary>
-        /// Periodic burst invoked by Building_ScrapSlot.Tick() over ~1.2s (72 ticks) during Prism Jackpot.
-        /// </summary>
-        public static void PulseJackpotWorldBurst(Building_ScrapSlot machine)
+        public static void TriggerWorldFeedback(Building_ScrapSlot machine, SpinOutcome outcome, IReadOnlyList<Thing> spawnedRewards)
         {
-            if (machine == null || !machine.Spawned || machine.Map == null)
+            if (outcome == null)
                 return;
-
-            Map map = machine.Map;
-            Vector3 center = machine.DrawPos;
-            Vector3 offset = new Vector3(Rand.Range(-0.9f, 0.9f), 0f, Rand.Range(-0.9f, 0.9f));
-
-            FleckMaker.ThrowMicroSparks(center + offset, map);
-            FleckMaker.ThrowLightningGlow(center + offset * 0.5f, map, Rand.Range(1.6f, 2.4f));
-            FleckMaker.ThrowFireGlow(center - offset * 0.5f, map, Rand.Range(1.4f, 2.0f));
-            Find.CameraDriver?.shaker?.DoShake(0.32f);
-        }
-
-        public static void TriggerWorldFeedback(Building_ScrapSlot machine, SpinOutcome outcome, System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards)
-        {
-            if (machine == null || !machine.Spawned || machine.Map == null || outcome == null)
-                return;
-
-            Map map = machine.Map;
-            Vector3 drawPos = machine.DrawPos;
-            IntVec3 dropCell = machine.InteractionCell.IsValid ? machine.InteractionCell : machine.Position;
-            Vector3 dropPos = dropCell.ToVector3Shifted();
 
             switch (outcome.Tier)
             {
                 case SlotRewardTier.Miss:
-                    // Subdued miss feedback: soft smoke + muted reel_stop only
-                    FleckMaker.ThrowSmoke(drawPos, map, 0.9f);
                     PlayStop(0.88f);
                     break;
 
                 case SlotRewardTier.PracticalSupply:
-                    // Crisp teal wave ring (works even while paused) + light sparkles in front of machine + coin chime
-                    machine.TriggerWinWorldWave(SlotRewardTier.PracticalSupply);
-                    FleckMaker.ThrowDustPuffThick(dropPos, map, 1.15f, new Color(0.55f, 0.95f, 0.95f));
-                    FleckMaker.ThrowMicroSparks(dropPos, map);
-                    FleckMaker.ThrowLightningGlow(dropPos, map, 1.15f);
                     PlaySupplyWin();
                     break;
 
                 case SlotRewardTier.TacticalRare:
-                    // Magenta/blue wave rings (works even while paused) + short vertical light column + 0.35s micro shake + rare synth chime
-                    machine.TriggerWinWorldWave(SlotRewardTier.TacticalRare);
-                    SpawnRareLightColumn(drawPos, dropPos, map);
-                    machine.StartRareWorldShake(21); // ~0.35s at 60 TPS
-                    Find.CameraDriver?.shaker?.DoShake(0.28f);
                     PlayRareWin();
                     break;
 
                 case SlotRewardTier.PrismJackpot:
-                    bool isLuckyNatural = outcome.IsNaturalLuckyPrism;
-                    machine.TriggerWinWorldWave(SlotRewardTier.PrismJackpot, isLuckyNatural);
-                    SpawnPrismLightColumns(drawPos, dropPos, map);
-                    machine.StartJackpotWorldCelebration(isLuckyNatural ? 96 : 66);
-                    Find.CameraDriver?.shaker?.DoShake(isLuckyNatural ? 0.68f : 0.48f);
                     PlayJackpot();
 
+                    bool isLuckyNatural = outcome.IsNaturalLuckyPrism;
                     string rewardLabel = (spawnedRewards != null && spawnedRewards.Count > 0 && spawnedRewards[0] != null)
                         ? spawnedRewards[0].LabelCap.ToString()
                         : (outcome.RewardDef?.Label ?? "ScrapSlot_UI_DefaultPrismReward".Translate().ToString());
@@ -141,7 +108,8 @@ namespace ScrapSlot
                             : "ScrapSlot_Jackpot_Banner".Translate(rewardLabel).ToString();
                     }
 
-                    LookTargets targets = BuildDropLookTargets(spawnedRewards, dropCell, map);
+                    IntVec3 fallbackCell = (machine != null && machine.InteractionCell.IsValid) ? machine.InteractionCell : (machine?.Position ?? IntVec3.Invalid);
+                    LookTargets targets = BuildDropLookTargets(spawnedRewards, fallbackCell, machine?.Map);
                     Messages.Message(
                         bannerMsg,
                         targets,
@@ -151,9 +119,9 @@ namespace ScrapSlot
             }
         }
 
-        public static string BuildBonusNamesText(SpinOutcome outcome, System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards)
+        public static string BuildBonusNamesText(SpinOutcome outcome, IReadOnlyList<Thing> spawnedRewards)
         {
-            var names = new System.Collections.Generic.List<string>();
+            var names = new List<string>();
             if (spawnedRewards != null && spawnedRewards.Count > 1)
             {
                 for (int i = 1; i < spawnedRewards.Count; i++)
@@ -176,11 +144,11 @@ namespace ScrapSlot
             return names.Count > 0 ? string.Join(", ", names) : string.Empty;
         }
 
-        private static LookTargets BuildDropLookTargets(System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards, IntVec3 fallbackCell, Map map)
+        private static LookTargets BuildDropLookTargets(IReadOnlyList<Thing> spawnedRewards, IntVec3 fallbackCell, Map map)
         {
             if (spawnedRewards != null && spawnedRewards.Count > 0)
             {
-                var list = new System.Collections.Generic.List<Thing>(spawnedRewards.Count);
+                var list = new List<Thing>(spawnedRewards.Count);
                 for (int i = 0; i < spawnedRewards.Count; i++)
                 {
                     if (spawnedRewards[i] != null && !spawnedRewards[i].Destroyed)
@@ -189,35 +157,7 @@ namespace ScrapSlot
                 if (list.Count > 0)
                     return new LookTargets(list);
             }
-            return new LookTargets(fallbackCell, map);
-        }
-
-        private static void SpawnRareLightColumn(Vector3 machinePos, Vector3 dropPos, Map map)
-        {
-            for (int i = 0; i < 2; i++)
-            {
-                Vector3 beamPos = dropPos + new Vector3(0f, 0f, i * 0.40f);
-                FleckMaker.ThrowLightningGlow(beamPos, map, 1.9f - i * 0.25f);
-                FleckMaker.ThrowMicroSparks(beamPos, map);
-            }
-            FleckMaker.ThrowMicroSparks(machinePos, map);
-        }
-
-        private static void SpawnPrismLightColumns(Vector3 machinePos, Vector3 dropPos, Map map)
-        {
-            for (int i = 0; i < 4; i++)
-            {
-                Vector3 beamPos = machinePos + new Vector3(0f, 0f, i * 0.45f);
-                FleckMaker.ThrowLightningGlow(beamPos, map, 2.6f - i * 0.25f);
-                FleckMaker.ThrowFireGlow(beamPos, map, 2.2f - i * 0.2f);
-                FleckMaker.ThrowMicroSparks(beamPos, map);
-            }
-
-            FleckMaker.ThrowLightningGlow(dropPos, map, 2.6f);
-            FleckMaker.ThrowFireGlow(dropPos, map, 2.2f);
-            FleckMaker.ThrowMicroSparks(dropPos, map);
-            FleckMaker.ThrowMicroSparks(machinePos + new Vector3(-0.7f, 0f, 0.3f), map);
-            FleckMaker.ThrowMicroSparks(machinePos + new Vector3(0.7f, 0f, 0.3f), map);
+            return (map != null && fallbackCell.IsValid) ? new LookTargets(fallbackCell, map) : LookTargets.Invalid;
         }
     }
 }

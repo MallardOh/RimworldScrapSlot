@@ -85,6 +85,7 @@ namespace ScrapSlot
         {
             _machine = machine;
             doCloseX = true;
+            draggable = true;
             forcePause = false;
             absorbInputAroundWindow = false;
             closeOnClickedOutside = false;
@@ -469,6 +470,17 @@ namespace ScrapSlot
             TextAnchor prevAnchor = Text.Anchor;
             Color prevColor = GUI.color;
 
+            bool celebrating = _celebrationTimer > 0f;
+            bool missActive = celebrating && _celebrationTier == SlotRewardTier.Miss;
+            bool supplyActive = celebrating && _celebrationTier == SlotRewardTier.PracticalSupply;
+            bool rareActive = celebrating && _celebrationTier == SlotRewardTier.TacticalRare;
+            bool jackpotActive = celebrating && _celebrationTier == SlotRewardTier.PrismJackpot;
+            bool pityReadyVisual = !_isAnimating && _displayedPity >= 0.9999f;
+            bool nearMissGlow = _isAnimating && _stoppedReels == 2 && _activeOutcome != null && _activeOutcome.TriggersNearMissTension;
+
+            // Real-time multi-layer window aura around the entire slot UI (works identically while paused!)
+            DrawWindowAura(inRect, pityReadyVisual, nearMissGlow, supplyActive, rareActive, jackpotActive);
+
             Text.Font = GameFont.Medium;
             Widgets.Label(new Rect(inRect.x, inRect.y, inRect.width, 32f), "ScrapSlot_UI_Title".Translate());
             Text.Font = GameFont.Small;
@@ -482,7 +494,6 @@ namespace ScrapSlot
             Widgets.Label(chargeBar, "ScrapSlot_Inspect_Charge".Translate((tracker.SpinCharge * 100f).ToString("F0") + "%", tracker.AvailableSpins));
 
             Rect pityBar = new Rect(inRect.x + inRect.width * 0.52f, y, inRect.width * 0.48f, 24f);
-            bool pityReadyVisual = !_isAnimating && _displayedPity >= 0.9999f;
             if (pityReadyVisual)
             {
                 float hue = (Time.realtimeSinceStartup * 1.2f) % 1f;
@@ -500,13 +511,6 @@ namespace ScrapSlot
 
             y += 34f;
 
-            // Tier-differentiated celebration flags
-            bool celebrating = _celebrationTimer > 0f;
-            bool missActive = celebrating && _celebrationTier == SlotRewardTier.Miss;
-            bool supplyActive = celebrating && _celebrationTier == SlotRewardTier.PracticalSupply;
-            bool rareActive = celebrating && _celebrationTier == SlotRewardTier.TacticalRare;
-            bool jackpotActive = celebrating && _celebrationTier == SlotRewardTier.PrismJackpot;
-
             // Miss subtle horizontal shake (first 0.15s)
             float shakeX = 0f;
             if (missActive && _celebrationElapsed < 0.15f)
@@ -523,8 +527,6 @@ namespace ScrapSlot
                 ? new Color(0.02f, 0.02f, 0.03f, 0.98f)
                 : new Color(0.10f, 0.11f, 0.14f, 0.95f);
             Widgets.DrawBoxSolid(reelFrame, frameBg);
-
-            bool nearMissGlow = _isAnimating && _stoppedReels == 2 && _activeOutcome != null && _activeOutcome.TriggersNearMissTension;
 
             if (jackpotActive)
             {
@@ -820,6 +822,106 @@ namespace ScrapSlot
             Text.Font = prevFont;
             Text.Anchor = prevAnchor;
             GUI.color = prevColor;
+        }
+
+        /// <summary>
+        /// Draws a multi-layer real-time glowing aura around the entire slot window perimeter
+        /// so every tier, reach tension, and 100% pity state is unmistakably vivid even while paused.
+        /// </summary>
+        private void DrawWindowAura(
+            Rect inRect,
+            bool pityReadyVisual,
+            bool nearMissGlow,
+            bool supplyActive,
+            bool rareActive,
+            bool jackpotActive)
+        {
+            float now = Time.realtimeSinceStartup;
+            Color prev = GUI.color;
+
+            if (jackpotActive)
+            {
+                int layers = _celebrationIsLuckyNatural ? 5 : 4;
+                float fade = Mathf.Clamp01(_celebrationTimer / 0.6f);
+                for (int i = 0; i < layers; i++)
+                {
+                    float expand = 14f - i * 3f;
+                    float alpha = (0.16f + i * 0.12f) * fade;
+                    Color c;
+                    if (_celebrationIsLuckyNatural)
+                    {
+                        float hue = (now * 1.5f + i * 0.14f) % 1f;
+                        c = Color.HSVToRGB(hue, 0.90f, 1f);
+                    }
+                    else
+                    {
+                        float pulse = 0.5f + 0.5f * Mathf.Sin(now * 11f + i);
+                        c = Color.Lerp(new Color(0.95f, 0.72f, 0.10f), new Color(1f, 0.95f, 0.45f), pulse);
+                    }
+                    GUI.color = new Color(c.r, c.g, c.b, alpha);
+                    Widgets.DrawBox(inRect.ExpandedBy(expand), 3);
+                }
+
+                // Soft full-window tint wash
+                Color wash = _celebrationIsLuckyNatural
+                    ? Color.HSVToRGB((now * 1.2f) % 1f, 0.75f, 1f)
+                    : new Color(1f, 0.86f, 0.25f);
+                Widgets.DrawBoxSolid(inRect.ExpandedBy(12f), new Color(wash.r, wash.g, wash.b, 0.07f * fade));
+            }
+            else if (rareActive)
+            {
+                float fade = Mathf.Clamp01(_celebrationTimer / 0.45f);
+                float pulse = 0.5f + 0.5f * Mathf.Sin(now * 12f);
+                Color baseCol = Color.Lerp(new Color(0.28f, 0.56f, 1.0f), new Color(0.76f, 0.34f, 1.0f), pulse);
+                for (int i = 0; i < 4; i++)
+                {
+                    float expand = 13f - i * 3f;
+                    float alpha = (0.14f + i * 0.11f) * fade;
+                    GUI.color = new Color(baseCol.r, baseCol.g, baseCol.b, alpha);
+                    Widgets.DrawBox(inRect.ExpandedBy(expand), 2);
+                }
+                Widgets.DrawBoxSolid(inRect.ExpandedBy(10f), new Color(baseCol.r, baseCol.g, baseCol.b, 0.055f * fade));
+            }
+            else if (supplyActive)
+            {
+                float fade = Mathf.Clamp01(_celebrationTimer / Mathf.Max(0.01f, _celebrationDuration));
+                Color teal = new Color(0.22f, 0.90f, 0.86f);
+                for (int i = 0; i < 3; i++)
+                {
+                    float expand = 12f - i * 3f;
+                    float alpha = (0.14f + i * 0.12f) * fade;
+                    GUI.color = new Color(teal.r, teal.g, teal.b, alpha);
+                    Widgets.DrawBox(inRect.ExpandedBy(expand), 2);
+                }
+            }
+            else if (nearMissGlow)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(now * 18f);
+                Color col = _displayedSymbols[0] == ReelSymbolKind.Prism
+                    ? Color.Lerp(Color.yellow, Color.magenta, pulse)
+                    : Color.Lerp(Color.cyan, Color.yellow, pulse);
+                for (int i = 0; i < 3; i++)
+                {
+                    float expand = 12f - i * 3f;
+                    float alpha = (0.15f + i * 0.12f) * (0.55f + 0.45f * pulse);
+                    GUI.color = new Color(col.r, col.g, col.b, alpha);
+                    Widgets.DrawBox(inRect.ExpandedBy(expand), 2);
+                }
+            }
+            else if (pityReadyVisual)
+            {
+                float pulse = 0.5f + 0.5f * Mathf.Sin(now * 5.0f);
+                Color gold = Color.Lerp(new Color(0.95f, 0.72f, 0.12f), new Color(1f, 0.94f, 0.42f), pulse);
+                for (int i = 0; i < 3; i++)
+                {
+                    float expand = 12f - i * 3f;
+                    float alpha = (0.12f + i * 0.10f) * (0.50f + 0.50f * pulse);
+                    GUI.color = new Color(gold.r, gold.g, gold.b, alpha);
+                    Widgets.DrawBox(inRect.ExpandedBy(expand), 2);
+                }
+            }
+
+            GUI.color = prev;
         }
 
         private void DrawReelCell(Rect rect, int reelIndex, ReelSymbolKind symbol, bool highlight, float bounceScale, Color? customBg = null)
