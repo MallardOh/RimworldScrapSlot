@@ -74,6 +74,7 @@ namespace ScrapSlot.Core
         public bool IsBuildingOrMinified { get; set; }
         public bool IsCorpse { get; set; }
         public bool IsMechanoidCorpse { get; set; }
+        public bool IsSlagChunk { get; set; }
         public bool IsArchotechOrSerum { get; set; }
         public bool IsProtectedCategoryOrResource { get; set; }
         public IReadOnlyList<string> CompTypeNames { get; set; } = System.Array.Empty<string>();

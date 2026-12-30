@@ -525,9 +525,21 @@ namespace ScrapSlot.Tests
                 TagCategory = ScrapTagCategory.Weapon,
                 IsBonded = false,
                 IsEnemyBiocoded = true,
-                IsInDesignatedInputZone = true
+                IsInDesignatedInputZone = true,
+                UsesHitPoints = true,
+                HitPointsRatio = 1.0f,
+                Quality = ScrapItemQuality.Normal
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(enemyBiocoded, defaultCfg));
+
+            // Even in strict designated zone mode with default junk filter ON, enemy biocoded gear at 100% HP is junk and allowed
+            var strictCfg = new ScrapSlotConfig
+            {
+                StrictFilterInDesignatedZone = true,
+                UseDefaultJunkFilter = true,
+                AllowEnemyBiocodedInDesignatedZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(enemyBiocoded, strictCfg));
 
             var disabledCfg = new ScrapSlotConfig { AllowEnemyBiocodedInDesignatedZone = false };
             Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocoded, disabledCfg));
@@ -610,6 +622,53 @@ namespace ScrapSlot.Tests
                 IsInDesignatedInputZone = true
             };
             Assert.Equal(SafetyRejectReason.HardExcluded_UniqueOrNamed, ItemSafetyEvaluator.Evaluate(masterworkArt, defaultCfg));
+        }
+
+        [Fact]
+        public void SlagChunks_AllowedInDesignatedZoneEvenInStrictMode_WhileStoneChunksWithZeroValueRemainExcluded()
+        {
+            var defaultCfg = new ScrapSlotConfig();
+            var strictCfg = new ScrapSlotConfig
+            {
+                StrictFilterInDesignatedZone = true,
+                UseDefaultJunkFilter = true
+            };
+
+            var steelSlag = new ItemSafetySnapshot
+            {
+                ItemId = "slag-1",
+                DefName = "ChunkSlagSteel",
+                Label = "Steel slag chunk",
+                StackCount = 1,
+                TotalMarketValue = 28.5f,
+                TagCategory = ScrapTagCategory.Other,
+                IsSlagChunk = true,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(steelSlag, defaultCfg));
+            Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(steelSlag, strictCfg));
+
+            var slagOutside = new ItemSafetySnapshot
+            {
+                ItemId = "slag-outside",
+                DefName = "ChunkSlagSteel",
+                StackCount = 1,
+                TotalMarketValue = 28.5f,
+                IsSlagChunk = true,
+                IsInDesignatedInputZone = false
+            };
+            Assert.Equal(SafetyRejectReason.Protected_OutsideDesignatedZone, ItemSafetyEvaluator.Evaluate(slagOutside, defaultCfg));
+
+            var stoneChunk = new ItemSafetySnapshot
+            {
+                ItemId = "stone-1",
+                DefName = "ChunkSandstone",
+                StackCount = 1,
+                TotalMarketValue = 0f,
+                IsSlagChunk = false,
+                IsInDesignatedInputZone = true
+            };
+            Assert.Equal(SafetyRejectReason.HardExcluded_ZeroOrNegativeValue, ItemSafetyEvaluator.Evaluate(stoneChunk, defaultCfg));
         }
     }
 }

@@ -167,23 +167,23 @@ namespace ScrapSlot
                     }
                     else if (comp is CompBiocodable biocodable && biocodable.Biocoded)
                     {
-                        // Only confirmed hostile enemy pawns (non-null, non-colonist/slave/prisoner/quest-lodger, hostile faction)
-                        // are eligible as enemy-biocoded scrap. Null, friendly/neutral, prisoner, and player-coded gear stay protected.
+                        // Protect biocoded gear ONLY when coded to an ally/player-owned pawn
+                        // (colonist, slave, prisoner, quest lodger, or player faction).
+                        // All other biocoded gear (dead/GC'd null CodedPawn, hostile/neutral/factionless outsiders)
+                        // cannot be equipped by colonists and is eligible as biocoded scrap in designated zones.
                         Pawn coded = biocodable.CodedPawn;
-                        bool isConfirmedHostileEnemy =
+                        bool isPlayerOrProtectedPawn =
                             coded != null &&
-                            !coded.IsColonist &&
-                            !coded.IsSlaveOfColony &&
-                            !coded.IsPrisonerOfColony &&
-                            !coded.IsQuestLodger() &&
-                            coded.Faction != null &&
-                            coded.Faction != Faction.OfPlayer &&
-                            coded.Faction.HostileTo(Faction.OfPlayer);
+                            (coded.IsColonist ||
+                             coded.IsSlaveOfColony ||
+                             coded.IsPrisonerOfColony ||
+                             coded.IsQuestLodger() ||
+                             coded.Faction == Faction.OfPlayer);
 
-                        if (isConfirmedHostileEnemy)
-                            isEnemyBiocoded = true;
-                        else
+                        if (isPlayerOrProtectedPawn)
                             isBonded = true;
+                        else
+                            isEnemyBiocoded = true;
                     }
                     else if (comp is CompArt art)
                     {
@@ -250,22 +250,34 @@ namespace ScrapSlot
                     (raceProps.FleshType == FleshTypeDefOf.Mechanoid || raceProps.IsMechanoid);
             }
 
+            // Slag chunks (e.g. ChunkSlagSteel, ChunkMechanoidSlag) have 0 MarketValue in vanilla;
+            // allow them in designated input zones and estimate scrap value from smeltProducts.
+            bool isSlagChunk = IsSlagChunkThingDef(thing.def);
+
             // Archotech / serums / artifacts / single-use CompUseEffect items
             bool isArchotechOrSerum = hasUseEffect || IsArchotechOrSerumThingDef(thing.def);
 
             // General protected categories (food, medicine, raw resources, drugs, etc.)
             bool isProtectedCategory = IsProtectedThingDef(thing.def);
 
-            // Market value (dead mechanoid corpses often report 0 MarketValue in vanilla; estimate from butcher products / body size)
+            // Hit points
+            bool usesHp = thing.def.useHitPoints && thing.MaxHitPoints > 0;
+            float hpRatio = usesHp ? (float)thing.HitPoints / thing.MaxHitPoints : 1f;
+
+            // Market value (dead mechanoid corpses, slag chunks, and biocoded gear report 0 MarketValue in vanilla)
             float totalMarketValue = thing.MarketValue * thing.stackCount;
             if (isMechanoidCorpse && totalMarketValue <= 0f && thing is Corpse mechCorpse)
             {
                 totalMarketValue = EstimateMechanoidCorpseScrapValue(mechCorpse) * thing.stackCount;
             }
-
-            // Hit points
-            bool usesHp = thing.def.useHitPoints && thing.MaxHitPoints > 0;
-            float hpRatio = usesHp ? (float)thing.HitPoints / thing.MaxHitPoints : 1f;
+            else if (isSlagChunk && totalMarketValue <= 0f)
+            {
+                totalMarketValue = EstimateSlagChunkScrapValue(thing.def) * thing.stackCount;
+            }
+            else if (isEnemyBiocoded && totalMarketValue <= 0f)
+            {
+                totalMarketValue = EstimateEnemyBiocodedScrapValue(thing, hpRatio) * thing.stackCount;
+            }
 
             return new ItemSafetySnapshot
             {
@@ -274,7 +286,11 @@ namespace ScrapSlot
                 Label = thing.LabelCap,
                 StackCount = thing.stackCount,
                 TotalMarketValue = totalMarketValue,
-                TagCategory = isMechanoidCorpse ? ScrapTagCategory.MechTech : ClassifyTagCategory(thing.def),
+                TagCategory = isMechanoidCorpse
+                    ? ScrapTagCategory.MechTech
+                    : (isSlagChunk && thing.def.defName.IndexOf("Mech", StringComparison.OrdinalIgnoreCase) >= 0
+                        ? ScrapTagCategory.MechTech
+                        : ClassifyTagCategory(thing.def)),
                 IsQuestRelated = isQuest,
                 IsBonded = isBonded,
                 IsEnemyBiocoded = isEnemyBiocoded,
@@ -284,6 +300,7 @@ namespace ScrapSlot
                 IsBuildingOrMinified = isBuildingOrMinified,
                 IsCorpse = isCorpse,
                 IsMechanoidCorpse = isMechanoidCorpse,
+                IsSlagChunk = isSlagChunk,
                 IsArchotechOrSerum = isArchotechOrSerum,
                 IsProtectedCategoryOrResource = isProtectedCategory,
                 CompTypeNames = unknownComps,
@@ -348,6 +365,118 @@ namespace ScrapSlot
                 return sum;
 
             return Math.Max(25f, inner.BodySize * 60f);
+        }
+
+        private static bool IsSlagChunkThingDef(ThingDef def)
+        {
+            if (def == null)
+                return false;
+
+            if (string.Equals(def.defName, "ChunkSlagSteel", StringComparison.OrdinalIgnoreCase) ||
+                string.Equals(def.defName, "ChunkMechanoidSlag", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+
+            // Support modded smeltable slag chunks under Chunks (excluding StoneChunks)
+            if (def.thingCategories != null)
+            {
+                bool inChunks = false;
+                bool inStoneChunks = false;
+                for (int i = 0; i < def.thingCategories.Count; i++)
+                {
+                    var cat = def.thingCategories[i];
+                    if (cat == null) continue;
+                    if (string.Equals(cat.defName, "Chunks", StringComparison.OrdinalIgnoreCase))
+                        inChunks = true;
+                    else if (string.Equals(cat.defName, "StoneChunks", StringComparison.OrdinalIgnoreCase))
+                        inStoneChunks = true;
+                }
+
+                if (inChunks && !inStoneChunks && def.smeltable && def.smeltProducts != null && def.smeltProducts.Count > 0)
+                    return true;
+            }
+
+            return false;
+        }
+
+        private static float EstimateSlagChunkScrapValue(ThingDef def)
+        {
+            if (def == null)
+                return 25f;
+
+            float sum = 0f;
+            var products = def.smeltProducts;
+            if (products != null)
+            {
+                for (int i = 0; i < products.Count; i++)
+                {
+                    var prod = products[i];
+                    if (prod?.thingDef != null && prod.count > 0)
+                    {
+                        sum += prod.thingDef.BaseMarketValue * prod.count;
+                    }
+                }
+            }
+
+            return sum > 0f ? sum : 25f;
+        }
+
+        private static float EstimateEnemyBiocodedScrapValue(Thing thing, float hpRatio)
+        {
+            ThingDef def = thing?.def;
+            if (def == null)
+                return 25f;
+
+            // Biocoded gear returns 0 MarketValue in vanilla RimWorld.
+            // Estimate un-biocoded base value from abstract MarketValue (including Stuff),
+            // falling back to BaseMarketValue, costList, or smeltProducts.
+            float baseVal = def.GetStatValueAbstract(StatDefOf.MarketValue, thing.Stuff);
+            if (baseVal <= 0f)
+            {
+                baseVal = def.BaseMarketValue;
+            }
+
+            if (baseVal <= 0f)
+            {
+                float materialSum = 0f;
+                if (def.costList != null)
+                {
+                    for (int i = 0; i < def.costList.Count; i++)
+                    {
+                        var cost = def.costList[i];
+                        if (cost?.thingDef != null && cost.count > 0)
+                        {
+                            materialSum += cost.thingDef.BaseMarketValue * cost.count;
+                        }
+                    }
+                }
+
+                if (thing.Stuff != null && def.costStuffCount > 0)
+                {
+                    materialSum += thing.Stuff.BaseMarketValue * def.costStuffCount;
+                }
+
+                if (materialSum <= 0f && def.smeltProducts != null)
+                {
+                    for (int i = 0; i < def.smeltProducts.Count; i++)
+                    {
+                        var prod = def.smeltProducts[i];
+                        if (prod?.thingDef != null && prod.count > 0)
+                        {
+                            materialSum += prod.thingDef.BaseMarketValue * prod.count;
+                        }
+                    }
+                }
+
+                baseVal = materialSum;
+            }
+
+            if (baseVal <= 0f)
+                return 25f;
+
+            float hpFactor = Math.Clamp(hpRatio, 0.2f, 1.0f);
+            return Math.Max(25f, baseVal * hpFactor * 0.5f);
         }
 
         private static bool IsArchotechOrSerumThingDef(ThingDef def)
