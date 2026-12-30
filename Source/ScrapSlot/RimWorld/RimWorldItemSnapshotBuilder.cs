@@ -18,7 +18,6 @@ namespace ScrapSlot
             public Zone_Stockpile DesignatedZone { get; }
             public HashSet<IntVec3> AdjacentHopperCells { get; }
             public HashSet<Thing> QuestReferencedThings { get; }
-            public bool ProtectHomeNormalStockpiles { get; }
             /// <summary>
             /// Reusable scratch buffer to avoid allocating a List&lt;string&gt; per item on 10,000+ scans.
             /// </summary>
@@ -27,13 +26,11 @@ namespace ScrapSlot
             public ScanContext(
                 Map map,
                 Zone_Stockpile designatedZone,
-                HashSet<IntVec3> adjacentHopperCells,
-                bool protectHomeNormalStockpiles = true)
+                HashSet<IntVec3> adjacentHopperCells)
             {
                 Map = map;
                 DesignatedZone = designatedZone;
                 AdjacentHopperCells = adjacentHopperCells ?? new HashSet<IntVec3>();
-                ProtectHomeNormalStockpiles = protectHomeNormalStockpiles;
                 QuestReferencedThings = BuildQuestThingSet();
             }
 
@@ -91,20 +88,7 @@ namespace ScrapSlot
             Zone zoneAtCell = map != null && pos.InBounds(map) ? pos.GetZone(map) : null;
             bool inDesignatedZone = ctx.DesignatedZone != null && ReferenceEquals(zoneAtCell, ctx.DesignatedZone);
             bool inAdjacentHopper = ctx.AdjacentHopperCells.Contains(pos);
-
             bool inHomeProtectedStockpile = false;
-            if (map != null && pos.InBounds(map) && zoneAtCell is Zone_Stockpile sp && !ReferenceEquals(sp, ctx.DesignatedZone))
-            {
-                bool inHome = map.areaManager?.Home?[pos] ?? false;
-                StoragePriority minProtected = ctx.ProtectHomeNormalStockpiles
-                    ? StoragePriority.Normal
-                    : StoragePriority.Preferred;
-
-                if (inHome && sp.settings != null && sp.settings.Priority >= minProtected)
-                {
-                    inHomeProtectedStockpile = true;
-                }
-            }
 
             bool inStorageBuilding = false;
             string storageTypeName = string.Empty;

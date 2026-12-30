@@ -26,100 +26,94 @@ namespace ScrapSlot.Tests
         }
 
         [Fact]
-        public void HardExclusions_CannotBeBypassed_EvenWhenDefaultFilterIsOff()
+        public void HardExclusions_CannotBeBypassed_InStrictModeEvenWhenDefaultFilterIsOff()
         {
             var cfg = new ScrapSlotConfig
             {
-                DesignatedZoneOnly = false,
+                StrictFilterInDesignatedZone = true,
                 UseDefaultJunkFilter = false // Even with filter OFF, hard exclusions MUST hold
             };
 
-            var questItem = MakeEligibleTaintedApparel("quest", inDesignatedZone: false);
+            var questItem = MakeEligibleTaintedApparel("quest", inDesignatedZone: true);
             questItem.IsQuestRelated = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_Quest, ItemSafetyEvaluator.Evaluate(questItem, cfg));
 
-            var bondedWeapon = MakeEligibleTaintedApparel("bonded", inDesignatedZone: false);
+            var bondedWeapon = MakeEligibleTaintedApparel("bonded", inDesignatedZone: true);
             bondedWeapon.DefName = "MeleeWeapon_PersonaMonosword";
             bondedWeapon.IsBonded = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(bondedWeapon, cfg));
 
-            var uniqueWeapon = MakeEligibleTaintedApparel("unique", inDesignatedZone: false);
+            var uniqueWeapon = MakeEligibleTaintedApparel("unique", inDesignatedZone: true);
             uniqueWeapon.IsUniqueOrNamed = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_UniqueOrNamed, ItemSafetyEvaluator.Evaluate(uniqueWeapon, cfg));
 
-            var pawnHeld = MakeEligibleTaintedApparel("equipped", inDesignatedZone: false);
+            var pawnHeld = MakeEligibleTaintedApparel("equipped", inDesignatedZone: true);
             pawnHeld.IsHeldByPawn = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_HeldByPawn, ItemSafetyEvaluator.Evaluate(pawnHeld, cfg));
 
-            var traderItem = MakeEligibleTaintedApparel("trader", inDesignatedZone: false);
+            var traderItem = MakeEligibleTaintedApparel("trader", inDesignatedZone: true);
             traderItem.IsTraderItem = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_TraderItem, ItemSafetyEvaluator.Evaluate(traderItem, cfg));
 
-            var minifiedBuilding = MakeEligibleTaintedApparel("building", inDesignatedZone: false);
+            var minifiedBuilding = MakeEligibleTaintedApparel("building", inDesignatedZone: true);
             minifiedBuilding.IsBuildingOrMinified = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_BuildingOrMinified, ItemSafetyEvaluator.Evaluate(minifiedBuilding, cfg));
 
             foreach (string rawOrValuable in new[] { "Steel", "Plasteel", "ComponentIndustrial", "MechSerumHealer", "MechSerumResurrector", "ArchotechEye", "MedicineUltratech" })
             {
-                var raw = MakeEligibleTaintedApparel("raw-" + rawOrValuable, inDesignatedZone: false);
+                var raw = MakeEligibleTaintedApparel("raw-" + rawOrValuable, inDesignatedZone: true);
                 raw.DefName = rawOrValuable;
                 Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(raw, cfg));
             }
 
-            var customCompModItem = MakeEligibleTaintedApparel("mod-custom", inDesignatedZone: false);
+            var customCompModItem = MakeEligibleTaintedApparel("mod-custom", inDesignatedZone: true);
             customCompModItem.CompTypeNames = new[] { "Verse.CompQuality", "CustomRPGMod.CompSoulboundRelicCharge" };
             Assert.Equal(SafetyRejectReason.HardExcluded_UnknownCustomComp, ItemSafetyEvaluator.Evaluate(customCompModItem, cfg));
 
             // CompUseEffect (single-use artifacts / trainers / serums) is NOT in benign allowlist
-            var useEffectItem = MakeEligibleTaintedApparel("use-effect", inDesignatedZone: false);
+            var useEffectItem = MakeEligibleTaintedApparel("use-effect", inDesignatedZone: true);
             useEffectItem.CompTypeNames = new[] { "RimWorld.CompUseEffect" };
             Assert.Equal(SafetyRejectReason.HardExcluded_UnknownCustomComp, ItemSafetyEvaluator.Evaluate(useEffectItem, cfg));
         }
 
         [Fact]
-        public void StorageMods_And_HomeImportantStockpiles_And_Forbidden_AreProtected()
+        public void StorageMods_And_Forbidden_AreProtected_And_OutsideZoneIsAlwaysRejected()
         {
-            var radiusCfg = new ScrapSlotConfig
-            {
-                DesignatedZoneOnly = false,
-                UseDefaultJunkFilter = true
-            };
+            var cfg = new ScrapSlotConfig();
 
             // Forbidden item in designated zone -> MUST be rejected
             var forbidden = MakeEligibleTaintedApparel("forbid", inDesignatedZone: true);
             forbidden.IsForbidden = true;
-            Assert.Equal(SafetyRejectReason.Protected_Forbidden, ItemSafetyEvaluator.Evaluate(forbidden, radiusCfg));
+            Assert.Equal(SafetyRejectReason.Protected_Forbidden, ItemSafetyEvaluator.Evaluate(forbidden, cfg));
 
-            // LWM Deep Storage container -> MUST be rejected
-            var deepStorageItem = MakeEligibleTaintedApparel("deep", inDesignatedZone: false);
+            // Item outside designated zone / hopper -> MUST always be rejected (radius mode removed)
+            var outside = MakeEligibleTaintedApparel("outside", inDesignatedZone: false);
+            Assert.Equal(SafetyRejectReason.Protected_OutsideDesignatedZone, ItemSafetyEvaluator.Evaluate(outside, cfg));
+
+            // LWM Deep Storage container overlapping designated zone -> MUST be rejected
+            var deepStorageItem = MakeEligibleTaintedApparel("deep", inDesignatedZone: true);
             deepStorageItem.StorageContainerTypeName = "LWM.DeepStorage.CompDeepStorage";
-            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(deepStorageItem, radiusCfg));
+            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(deepStorageItem, cfg));
 
             // Adaptive Storage Framework container -> MUST be rejected
-            var adaptiveStorageItem = MakeEligibleTaintedApparel("asf", inDesignatedZone: false);
+            var adaptiveStorageItem = MakeEligibleTaintedApparel("asf", inDesignatedZone: true);
             adaptiveStorageItem.StorageContainerTypeName = "AdaptiveStorage.ThingClass_Storage";
-            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(adaptiveStorageItem, radiusCfg));
+            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(adaptiveStorageItem, cfg));
 
-            // Vanilla Building_Storage -> MUST be rejected
-            var vanillaShelfItem = MakeEligibleTaintedApparel("shelf", inDesignatedZone: false);
+            // Vanilla Building_Storage -> MUST be rejected unless it is an adjacent input hopper
+            var vanillaShelfItem = MakeEligibleTaintedApparel("shelf", inDesignatedZone: true);
             vanillaShelfItem.IsInStorageBuilding = true;
-            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(vanillaShelfItem, radiusCfg));
+            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(vanillaShelfItem, cfg));
 
             // Unrelated building name containing bare "Storage" word should NOT over-match
             Assert.False(ItemSafetyEvaluator.IsProtectedStorageContainerType("SomeMod.Building_ColdStorageFloorLamp"));
-
-            // Home Area protected stockpile -> MUST be rejected in radius mode
-            var homeVaultItem = MakeEligibleTaintedApparel("home-vault", inDesignatedZone: false);
-            homeVaultItem.IsInHomeImportantStockpile = true;
-            Assert.Equal(SafetyRejectReason.Protected_HomeImportantStockpile, ItemSafetyEvaluator.Evaluate(homeVaultItem, radiusCfg));
         }
 
         [Fact]
-        public void DefaultDesignatedZoneMode_RejectsItemsOutsideInputZone()
+        public void DefaultDesignatedZoneMode_RejectsItemsOutsideInputZone_AndUses1000SilverDefault()
         {
-            var defaultCfg = new ScrapSlotConfig(); // DesignatedZoneOnly = true by default
-            Assert.True(defaultCfg.DesignatedZoneOnly);
-            Assert.True(defaultCfg.ProtectHomeNormalStockpiles);
+            var defaultCfg = new ScrapSlotConfig();
+            Assert.Equal(1000f, defaultCfg.MarketValuePerSpin);
             Assert.False(defaultCfg.SkipDryRunConfirmation); // Dry-Run ON by default
             Assert.Equal(30, defaultCfg.UndoTimeoutSeconds);
 
@@ -135,11 +129,10 @@ namespace ScrapSlot.Tests
         }
 
         [Fact]
-        public void DefaultJunkFilter_MatchesTaintedOrLowHpLowQualityOnly()
+        public void DefaultJunkFilter_MatchesTaintedOrLowHpLowQualityOnly_WhenStrictModeEnabled()
         {
             var cfg = new ScrapSlotConfig
             {
-                DesignatedZoneOnly = true,
                 StrictFilterInDesignatedZone = true,
                 UseDefaultJunkFilter = true
             };
@@ -166,7 +159,7 @@ namespace ScrapSlot.Tests
         [Fact]
         public void DryRunEvaluation_ProducesAccurateSummary_WithoutMutatingCandidates()
         {
-            var cfg = new ScrapSlotConfig { MarketValuePerSpin = 500f, DesignatedZoneOnly = true };
+            var cfg = new ScrapSlotConfig { MarketValuePerSpin = 1000f };
             var items = new List<ItemSafetySnapshot>
             {
                 MakeEligibleTaintedApparel("a1"),
@@ -197,21 +190,16 @@ namespace ScrapSlot.Tests
             Assert.Equal(2, report.EligibleItems.Count);
             Assert.Single(report.RejectedItems);
             Assert.Equal(250f, report.TotalMarketValue, 2);
-            Assert.Equal(0.50f, report.SpinChargeDelta, 3);
+            Assert.Equal(0.25f, report.SpinChargeDelta, 3);
             Assert.Equal(1, report.WeaponCount);
             Assert.Equal(1, report.ApparelCount);
         }
 
-        /// <summary>
-        /// Verification (d): Re-validation at Dry-Run confirmation time rejects items that became
-        /// Forbidden, moved outside the designated zone, or changed stack count / value.
-        /// </summary>
         [Fact]
         public void DryRunConfirmationRevalidation_RejectsForbiddenOrMovedItems_AndUsesUpdatedStackValue()
         {
-            var cfg = new ScrapSlotConfig { MarketValuePerSpin = 500f, DesignatedZoneOnly = true };
+            var cfg = new ScrapSlotConfig { MarketValuePerSpin = 1000f };
 
-            // Initial Dry-Run scan: all 3 items were eligible (total 400 silver)
             var initialScan = new List<ItemSafetySnapshot>
             {
                 MakeEligibleTaintedApparel("item-forbid-later", inDesignatedZone: true),
@@ -232,10 +220,6 @@ namespace ScrapSlot.Tests
             Assert.Equal(3, initialReport.EligibleItems.Count);
             Assert.Equal(400f, initialReport.TotalMarketValue, 2);
 
-            // State changes before user clicks Confirm:
-            // 1) item-forbid-later becomes Forbidden
-            // 2) item-moved-later is hauled outside the designated input zone
-            // 3) item-stack-changed loses 1 stack (value drops from 160 -> 80)
             var freshSnapshots = new List<ItemSafetySnapshot>
             {
                 new ItemSafetySnapshot
@@ -277,17 +261,16 @@ namespace ScrapSlot.Tests
             Assert.Contains(revalidated.RejectedItems, r => r.Reason == SafetyRejectReason.Protected_Forbidden);
             Assert.Contains(revalidated.RejectedItems, r => r.Reason == SafetyRejectReason.Protected_OutsideDesignatedZone);
             Assert.Equal(80f, revalidated.TotalMarketValue, 2);
-            Assert.Equal(80f / 500f, revalidated.SpinChargeDelta, 4);
+            Assert.Equal(80f / 1000f, revalidated.SpinChargeDelta, 4);
         }
 
         [Fact]
         public void DesignatedZoneRelaxedMode_AllowsNormalGearRawMaterialsComponentsAndNonCriticalComps()
         {
-            var defaultCfg = new ScrapSlotConfig(); // DesignatedZoneOnly=true, StrictFilterInDesignatedZone=false
+            var defaultCfg = new ScrapSlotConfig();
             Assert.False(defaultCfg.StrictFilterInDesignatedZone);
             Assert.True(defaultCfg.ProtectArchotechAndSerumsInDesignatedZone);
 
-            // Clean full-HP Good weapon in designated zone -> Allowed
             var cleanWeapon = new ItemSafetySnapshot
             {
                 ItemId = "wpn-good",
@@ -304,7 +287,6 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(cleanWeapon, defaultCfg));
 
-            // Clean full-HP apparel in adjacent hopper -> Allowed
             var cleanApparel = new ItemSafetySnapshot
             {
                 ItemId = "app-clean",
@@ -321,7 +303,6 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(cleanApparel, defaultCfg));
 
-            // Raw materials, components, medicine/food in designated zone -> Allowed
             foreach (string defName in new[] { "Steel", "Plasteel", "ComponentIndustrial", "MedicineIndustrial", "MealSimple" })
             {
                 var resource = new ItemSafetySnapshot
@@ -336,7 +317,6 @@ namespace ScrapSlot.Tests
                 Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(resource, defaultCfg));
             }
 
-            // Non-critical custom mod Comp on weapon in designated zone -> Allowed
             var moddedWeapon = new ItemSafetySnapshot
             {
                 ItemId = "mod-wpn",
@@ -383,7 +363,6 @@ namespace ScrapSlot.Tests
             building.IsBuildingOrMinified = true;
             Assert.Equal(SafetyRejectReason.HardExcluded_BuildingOrMinified, ItemSafetyEvaluator.Evaluate(building, defaultCfg));
 
-            // Archotech / healer & resurrector serums blocked by default in designated zone
             foreach (string rareDef in new[] { "ArchotechEye", "MechSerumHealer", "MechSerumResurrector" })
             {
                 var rareItem = new ItemSafetySnapshot
@@ -398,7 +377,6 @@ namespace ScrapSlot.Tests
                 Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(rareItem, defaultCfg));
             }
 
-            // When user explicitly turns off Archotech/serum protection in designated zone, allow it
             var allowArchotechCfg = new ScrapSlotConfig { ProtectArchotechAndSerumsInDesignatedZone = false };
             var serum = new ItemSafetySnapshot
             {
@@ -414,75 +392,27 @@ namespace ScrapSlot.Tests
         }
 
         [Fact]
-        public void RadiusMode_MaintainsStrictProtection_ForGearRawMaterialsStorageAndCustomComps()
-        {
-            var radiusCfg = new ScrapSlotConfig
-            {
-                DesignatedZoneOnly = false,
-                UseDefaultJunkFilter = true,
-                ProtectHomeNormalStockpiles = true
-            };
-
-            var cleanGroundWeapon = new ItemSafetySnapshot
-            {
-                ItemId = "rad-clean-wpn",
-                DefName = "Gun_AssaultRifle",
-                StackCount = 1,
-                TotalMarketValue = 500f,
-                IsInDesignatedInputZone = false,
-                IsTainted = false,
-                UsesHitPoints = true,
-                HitPointsRatio = 1.0f,
-                Quality = ScrapItemQuality.Normal
-            };
-            Assert.Equal(SafetyRejectReason.FilteredOut_DefaultJunkFilter, ItemSafetyEvaluator.Evaluate(cleanGroundWeapon, radiusCfg));
-
-            var groundSteel = new ItemSafetySnapshot
-            {
-                ItemId = "rad-steel",
-                DefName = "Steel",
-                StackCount = 75,
-                TotalMarketValue = 142f,
-                IsInDesignatedInputZone = false,
-                IsProtectedCategoryOrResource = true
-            };
-            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(groundSteel, radiusCfg));
-
-            var groundCustomComp = MakeEligibleTaintedApparel("rad-custom", inDesignatedZone: false);
-            groundCustomComp.CompTypeNames = new[] { "SomeWeaponMod.CompBarrelHeatVisual" };
-            Assert.Equal(SafetyRejectReason.HardExcluded_UnknownCustomComp, ItemSafetyEvaluator.Evaluate(groundCustomComp, radiusCfg));
-
-            var homeStockpile = MakeEligibleTaintedApparel("rad-home", inDesignatedZone: false);
-            homeStockpile.IsInHomeImportantStockpile = true;
-            Assert.Equal(SafetyRejectReason.Protected_HomeImportantStockpile, ItemSafetyEvaluator.Evaluate(homeStockpile, radiusCfg));
-
-            var deepStorage = MakeEligibleTaintedApparel("rad-ds", inDesignatedZone: false);
-            deepStorage.StorageContainerTypeName = "LWM.DeepStorage.CompDeepStorage";
-            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(deepStorage, radiusCfg));
-        }
-
-        [Fact]
         public void DryRunReport_BuildRejectSummary_CountsEachReasonBucketAccurately()
         {
-            var radiusCfg = new ScrapSlotConfig
+            var strictCfg = new ScrapSlotConfig
             {
-                DesignatedZoneOnly = false,
+                StrictFilterInDesignatedZone = true,
                 UseDefaultJunkFilter = true
             };
 
             var candidates = new List<ItemSafetySnapshot>
             {
-                MakeEligibleTaintedApparel("ok", inDesignatedZone: false),
-                new ItemSafetySnapshot { ItemId = "r1", DefName = "Steel", StackCount = 10, TotalMarketValue = 20f },
-                new ItemSafetySnapshot { ItemId = "s1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, StorageContainerTypeName = "AdaptiveStorage.ThingClass_Storage" },
-                new ItemSafetySnapshot { ItemId = "f1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = false, UsesHitPoints = true, HitPointsRatio = 1f, Quality = ScrapItemQuality.Good },
-                new ItemSafetySnapshot { ItemId = "fb1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsForbidden = true },
-                new ItemSafetySnapshot { ItemId = "q1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsQuestRelated = true },
-                new ItemSafetySnapshot { ItemId = "b1", DefName = "MeleeWeapon_PersonaMonosword", StackCount = 1, TotalMarketValue = 2000f, IsBonded = true },
-                new ItemSafetySnapshot { ItemId = "c1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, CompTypeNames = new[] { "Mod.CompCustom" } }
+                MakeEligibleTaintedApparel("ok", inDesignatedZone: true),
+                new ItemSafetySnapshot { ItemId = "r1", DefName = "Steel", StackCount = 10, TotalMarketValue = 20f, IsInDesignatedInputZone = true },
+                new ItemSafetySnapshot { ItemId = "s1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsInDesignatedInputZone = true, StorageContainerTypeName = "AdaptiveStorage.ThingClass_Storage" },
+                new ItemSafetySnapshot { ItemId = "f1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = false, UsesHitPoints = true, HitPointsRatio = 1f, Quality = ScrapItemQuality.Good, IsInDesignatedInputZone = true },
+                new ItemSafetySnapshot { ItemId = "fb1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsForbidden = true, IsInDesignatedInputZone = true },
+                new ItemSafetySnapshot { ItemId = "q1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsQuestRelated = true, IsInDesignatedInputZone = true },
+                new ItemSafetySnapshot { ItemId = "b1", DefName = "MeleeWeapon_PersonaMonosword", StackCount = 1, TotalMarketValue = 2000f, IsBonded = true, IsInDesignatedInputZone = true },
+                new ItemSafetySnapshot { ItemId = "c1", DefName = "Apparel_Parka", StackCount = 1, TotalMarketValue = 80f, IsTainted = true, IsInDesignatedInputZone = true, CompTypeNames = new[] { "Mod.CompCustom" } }
             };
 
-            var report = ItemSafetyEvaluator.EvaluateBatch(candidates, radiusCfg);
+            var report = ItemSafetyEvaluator.EvaluateBatch(candidates, strictCfg);
             var summary = report.BuildRejectSummary();
 
             Assert.Single(report.EligibleItems);
@@ -517,12 +447,10 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(mechCorpseInZone, defaultCfg));
 
-            // Verify MechTech tag aggregation in Dry-Run report
             var report = ItemSafetyEvaluator.EvaluateBatch(new[] { mechCorpseInZone }, defaultCfg);
             Assert.Single(report.EligibleItems);
             Assert.Equal(1, report.MechTechCount);
 
-            // Adjacent hopper also allowed
             var mechCorpseInHopper = new ItemSafetySnapshot
             {
                 ItemId = "mech-corpse-hopper",
@@ -537,15 +465,12 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(mechCorpseInHopper, defaultCfg));
 
-            // Toggle OFF -> mechanoid corpse rejected
             var disabledCfg = new ScrapSlotConfig { AllowMechanoidCorpsesInDesignatedZone = false };
             Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(mechCorpseInZone, disabledCfg));
 
-            // Radius mode (outside designated zone) -> mechanoid corpse rejected
-            var radiusCfg = new ScrapSlotConfig { DesignatedZoneOnly = false };
-            var mechCorpseOnGround = new ItemSafetySnapshot
+            var mechCorpseOutside = new ItemSafetySnapshot
             {
-                ItemId = "mech-corpse-ground",
+                ItemId = "mech-corpse-outside",
                 DefName = "Corpse_Mech_Centipede",
                 StackCount = 1,
                 TotalMarketValue = 250f,
@@ -555,9 +480,8 @@ namespace ScrapSlot.Tests
                 IsProtectedCategoryOrResource = true,
                 IsInDesignatedInputZone = false
             };
-            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(mechCorpseOnGround, radiusCfg));
+            Assert.Equal(SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource, ItemSafetyEvaluator.Evaluate(mechCorpseOutside, defaultCfg));
 
-            // Human & animal corpses are ALWAYS excluded even in designated zone
             var humanCorpse = new ItemSafetySnapshot
             {
                 ItemId = "human-corpse",
@@ -591,7 +515,6 @@ namespace ScrapSlot.Tests
             var defaultCfg = new ScrapSlotConfig();
             Assert.True(defaultCfg.AllowEnemyBiocodedInDesignatedZone);
 
-            // Enemy/other-faction biocoded weapon in designated zone -> Allowed
             var enemyBiocoded = new ItemSafetySnapshot
             {
                 ItemId = "enemy-bio-1",
@@ -606,15 +529,12 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.Allowed, ItemSafetyEvaluator.Evaluate(enemyBiocoded, defaultCfg));
 
-            // Toggle OFF -> enemy biocoded rejected
             var disabledCfg = new ScrapSlotConfig { AllowEnemyBiocodedInDesignatedZone = false };
             Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocoded, disabledCfg));
 
-            // Radius mode (outside designated zone) -> enemy biocoded rejected
-            var radiusCfg = new ScrapSlotConfig { DesignatedZoneOnly = false };
-            var enemyBiocodedGround = new ItemSafetySnapshot
+            var enemyBiocodedOutside = new ItemSafetySnapshot
             {
-                ItemId = "enemy-bio-ground",
+                ItemId = "enemy-bio-outside",
                 DefName = "Gun_ChargeRifle",
                 StackCount = 1,
                 TotalMarketValue = 800f,
@@ -622,9 +542,8 @@ namespace ScrapSlot.Tests
                 IsEnemyBiocoded = true,
                 IsInDesignatedInputZone = false
             };
-            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocodedGround, radiusCfg));
+            Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(enemyBiocodedOutside, defaultCfg));
 
-            // Player-faction (ally) biocoded item -> ALWAYS protected (IsBonded == true)
             var allyBiocoded = new ItemSafetySnapshot
             {
                 ItemId = "ally-bio-1",
@@ -637,7 +556,6 @@ namespace ScrapSlot.Tests
             };
             Assert.Equal(SafetyRejectReason.HardExcluded_Bonded, ItemSafetyEvaluator.Evaluate(allyBiocoded, defaultCfg));
 
-            // CompBladelinkWeapon -> ALWAYS protected (IsBonded == true)
             var bladelink = new ItemSafetySnapshot
             {
                 ItemId = "bladelink-1",

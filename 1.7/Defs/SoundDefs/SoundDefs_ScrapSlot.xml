@@ -12,7 +12,7 @@
             <clipPath>ScrapSlot/reel_tick</clipPath>
           </li>
         </grains>
-        <volumeRange>32~40</volumeRange>
+        <volumeRange>34~42</volumeRange>
         <pitchRange>0.98~1.02</pitchRange>
       </li>
     </subSounds>
@@ -30,8 +30,26 @@
             <clipPath>ScrapSlot/reel_stop</clipPath>
           </li>
         </grains>
-        <volumeRange>42~50</volumeRange>
+        <volumeRange>48~56</volumeRange>
         <pitchRange>0.97~1.03</pitchRange>
+      </li>
+    </subSounds>
+  </SoundDef>
+
+  <SoundDef>
+    <defName>ScrapSlot_ReelTension</defName>
+    <context>Any</context>
+    <maxSimultaneous>2</maxSimultaneous>
+    <subSounds>
+      <li>
+        <onCamera>True</onCamera>
+        <grains>
+          <li Class="AudioGrain_Clip">
+            <clipPath>ScrapSlot/reel_tension</clipPath>
+          </li>
+        </grains>
+        <volumeRange>44~52</volumeRange>
+        <pitchRange>1.0~1.0</pitchRange>
       </li>
     </subSounds>
   </SoundDef>
@@ -48,7 +66,7 @@
             <clipPath>ScrapSlot/jackpot</clipPath>
           </li>
         </grains>
-        <volumeRange>55~65</volumeRange>
+        <volumeRange>62~72</volumeRange>
         <pitchRange>1.0~1.0</pitchRange>
       </li>
     </subSounds>

@@ -4,15 +4,15 @@
 
   <!-- Gizmos -->
   <ScrapSlot_Gizmo_Absorb>Absorb Scrap</ScrapSlot_Gizmo_Absorb>
-  <ScrapSlot_Gizmo_AbsorbDesc>Scan the designated input zone (or configured radius) and absorb eligible low-grade/tainted items into spin charge.</ScrapSlot_Gizmo_AbsorbDesc>
+  <ScrapSlot_Gizmo_AbsorbDesc>Scan the designated input zone and adjacent hoppers to absorb eligible items into spin charge.</ScrapSlot_Gizmo_AbsorbDesc>
   <ScrapSlot_Gizmo_OpenSlot>Open Slot (3x1)</ScrapSlot_Gizmo_OpenSlot>
   <ScrapSlot_Gizmo_OpenSlotDesc>Open the 3x1 ScrapSlot reel interface to spend spin charge.</ScrapSlot_Gizmo_OpenSlotDesc>
   <ScrapSlot_Gizmo_SelectZone>Link Input Zone</ScrapSlot_Gizmo_SelectZone>
-  <ScrapSlot_Gizmo_SelectZoneDesc>Select a Stockpile Zone to act as the dedicated Scrap Input Zone. By default, ScrapSlot only absorbs from this zone or adjacent hoppers.</ScrapSlot_Gizmo_SelectZoneDesc>
+  <ScrapSlot_Gizmo_SelectZoneDesc>Select a Stockpile Zone to act as the dedicated Scrap Input Zone. ScrapSlot only absorbs from this zone and adjacent hoppers.</ScrapSlot_Gizmo_SelectZoneDesc>
   <ScrapSlot_Gizmo_Undo>Undo Last Absorb ({0})</ScrapSlot_Gizmo_Undo>
   <ScrapSlot_Gizmo_UndoDesc>Restore the most recent batch of absorbed items from the temporary quarantine buffer back onto the ground in front of the machine.</ScrapSlot_Gizmo_UndoDesc>
   <ScrapSlot_Gizmo_NoPower>Machine requires power.</ScrapSlot_Gizmo_NoPower>
-  <ScrapSlot_Gizmo_NoZone>No designated input zone or adjacent hopper found. Link a stockpile zone first or enable radius mode in settings.</ScrapSlot_Gizmo_NoZone>
+  <ScrapSlot_Gizmo_NoZone>No designated input zone or adjacent hopper found. Link a stockpile zone or place an adjacent hopper first.</ScrapSlot_Gizmo_NoZone>
 
   <!-- Inspect string -->
   <ScrapSlot_Inspect_Charge>Spin charge: {0} ({1} spins ready)</ScrapSlot_Inspect_Charge>
@@ -22,6 +22,12 @@
   <ScrapSlot_Inspect_UndoPending>Undo buffer: {0} batch(es), {1} item(s) — expires in {2}s</ScrapSlot_Inspect_UndoPending>
   <ScrapSlot_Inspect_UndoPendingUntilSpin>Undo buffer: {0} batch(es), {1} item(s) — kept until next spin</ScrapSlot_Inspect_UndoPendingUntilSpin>
   <ScrapSlot_Inspect_TagBias>Tag bias: Wpn {0}% / App {1}% / Tech {2}% / Other {3}%</ScrapSlot_Inspect_TagBias>
+
+  <!-- Tag category labels -->
+  <ScrapSlot_Tag_Weapon>Weapon</ScrapSlot_Tag_Weapon>
+  <ScrapSlot_Tag_Apparel>Apparel</ScrapSlot_Tag_Apparel>
+  <ScrapSlot_Tag_MechTech>Mech/Tech</ScrapSlot_Tag_MechTech>
+  <ScrapSlot_Tag_Other>Other</ScrapSlot_Tag_Other>
 
   <!-- Undo & Spin safety messages -->
   <ScrapSlot_Undo_DropFailedRetry>Could not place {0} item(s) from Undo buffer. Clear space around the machine and retry Undo.</ScrapSlot_Undo_DropFailedRetry>
@@ -40,34 +46,46 @@
   <ScrapSlot_DryRun_Reason_QuestBonded>Quest/Bonded {0}</ScrapSlot_DryRun_Reason_QuestBonded>
   <ScrapSlot_DryRun_Reason_CustomComp>CustomComp {0}</ScrapSlot_DryRun_Reason_CustomComp>
   <ScrapSlot_DryRun_Reason_Other>Other {0}</ScrapSlot_DryRun_Reason_Other>
+  <ScrapSlot_DryRun_ItemLine>- {0} (x{1}, {2} silver, {3})</ScrapSlot_DryRun_ItemLine>
   <ScrapSlot_DryRun_Confirm>Absorb {0} Items</ScrapSlot_DryRun_Confirm>
   <ScrapSlot_DryRun_Cancel>Cancel</ScrapSlot_DryRun_Cancel>
-  <ScrapSlot_DryRun_Empty>No eligible scrap items found in the target area.</ScrapSlot_DryRun_Empty>
+  <ScrapSlot_DryRun_Empty>No eligible scrap items found in the designated zone or adjacent hoppers.</ScrapSlot_DryRun_Empty>
 
   <!-- Slot UI -->
   <ScrapSlot_UI_Title>ScrapSlot 3x1 Recombinator</ScrapSlot_UI_Title>
   <ScrapSlot_UI_Spin1>Spin x1</ScrapSlot_UI_Spin1>
-  <ScrapSlot_UI_Spin10>Fast Spin x10</ScrapSlot_UI_Spin10>
+  <ScrapSlot_UI_Stop>STOP! Reel {0}/3 (Space)</ScrapSlot_UI_Stop>
   <ScrapSlot_UI_NotEnoughCharge>Need at least 100% spin charge (1 spin).</ScrapSlot_UI_NotEnoughCharge>
   <ScrapSlot_UI_Close>Close</ScrapSlot_UI_Close>
-  <ScrapSlot_UI_NearMiss>NEAR MISS!</ScrapSlot_UI_NearMiss>
-  <ScrapSlot_UI_Tier_Miss>Absorbed (+Pity)</ScrapSlot_UI_Tier_Miss>
+  <ScrapSlot_UI_NearMiss>NEAR MISS! Press STOP! (Space)</ScrapSlot_UI_NearMiss>
+  <ScrapSlot_UI_Tier_Miss>Miss</ScrapSlot_UI_Tier_Miss>
   <ScrapSlot_UI_Tier_Supply>Practical Supply</ScrapSlot_UI_Tier_Supply>
   <ScrapSlot_UI_Tier_Rare>Tactical Rare</ScrapSlot_UI_Tier_Rare>
   <ScrapSlot_UI_Tier_Prism>PRISM JACKPOT!</ScrapSlot_UI_Tier_Prism>
+  <ScrapSlot_UI_WinLine>{0} → {1}</ScrapSlot_UI_WinLine>
+  <ScrapSlot_UI_Miss_NoPrism>Miss — 3 distinct symbols (Pity +{0}%)</ScrapSlot_UI_Miss_NoPrism>
+  <ScrapSlot_UI_Miss_OnePrism>Miss — 1 Prism symbol (Pity +{0}%)</ScrapSlot_UI_Miss_OnePrism>
+  <ScrapSlot_UI_Miss_NormalNear>Near-Miss! 2 matching symbols (Pity +{0}%)</ScrapSlot_UI_Miss_NormalNear>
+  <ScrapSlot_UI_Miss_PrismNear>Ultra Near-Miss! 2 Prism symbols! (Pity +{0}%)</ScrapSlot_UI_Miss_PrismNear>
+  <ScrapSlot_UI_JackpotBigBanner>★ PRISM JACKPOT! {0} ★</ScrapSlot_UI_JackpotBigBanner>
+  <ScrapSlot_UI_DefaultPrismReward>Prism Reward</ScrapSlot_UI_DefaultPrismReward>
   <ScrapSlot_Jackpot_Banner>PRISM JACKPOT! Obtained {0}!</ScrapSlot_Jackpot_Banner>
+
+  <!-- Reel symbol names -->
+  <ScrapSlot_Sym_Scrap>Scrap</ScrapSlot_Sym_Scrap>
+  <ScrapSlot_Sym_Supply>Supply</ScrapSlot_Sym_Supply>
+  <ScrapSlot_Sym_RareWeapon>Rare Weapon</ScrapSlot_Sym_RareWeapon>
+  <ScrapSlot_Sym_RareApparel>Rare Apparel</ScrapSlot_Sym_RareApparel>
+  <ScrapSlot_Sym_RareTech>Rare Tech</ScrapSlot_Sym_RareTech>
+  <ScrapSlot_Sym_Prism>Prism</ScrapSlot_Sym_Prism>
 
   <!-- Settings -->
   <ScrapSlot_Setting_MarketValuePerSpin>Market value per 1 spin (silver): {0}</ScrapSlot_Setting_MarketValuePerSpin>
   <ScrapSlot_Setting_Compression>Expected value compression (40%~60%): {0}%</ScrapSlot_Setting_Compression>
-  <ScrapSlot_Setting_PityGain>Pity gauge gain per miss (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
-  <ScrapSlot_Setting_Radius>Default absorption radius (tiles): {0}</ScrapSlot_Setting_Radius>
-  <ScrapSlot_Setting_DesignatedOnly>Designated input zone only (recommended, safer)</ScrapSlot_Setting_DesignatedOnly>
   <ScrapSlot_Setting_StrictDesignatedZone>Use strict filter inside designated zone / hopper (default OFF: absorb most placed items)</ScrapSlot_Setting_StrictDesignatedZone>
   <ScrapSlot_Setting_ProtectArchotechInDesignatedZone>Protect Archotech &amp; healer/resurrector serums in designated zone (default ON)</ScrapSlot_Setting_ProtectArchotechInDesignatedZone>
   <ScrapSlot_Setting_AllowMechanoidCorpses>Allow dead mechanoid corpses in designated zone / hopper (Mech/Tech tag, default ON)</ScrapSlot_Setting_AllowMechanoidCorpses>
   <ScrapSlot_Setting_AllowEnemyBiocoded>Allow enemy/other-faction biocoded gear in designated zone / hopper (allies &amp; bladelinks protected, default ON)</ScrapSlot_Setting_AllowEnemyBiocoded>
-  <ScrapSlot_Setting_ProtectHomeNormal>Protect Normal+ priority stockpiles in Home Area (radius mode)</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>Use default junk filter (Tainted OR HP &lt;= 60% &amp; Awful~Normal)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Skip Dry-Run confirmation popup (Instant Absorb - OFF by default)</ScrapSlot_Setting_InstantAbsorb>
   <ScrapSlot_Setting_UndoSeconds>Undo quarantine buffer timeout (seconds): {0}s</ScrapSlot_Setting_UndoSeconds>

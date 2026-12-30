@@ -3,7 +3,7 @@
   <ThingDef ParentName="BuildingBase">
     <defName>ScrapSlot_Machine</defName>
     <label>scrap recombinator</label>
-    <description>An industrial scrap shredder and stochastic recombinator. Absorbs low-grade or tainted battlefield junk from a designated input zone (or configured radius), converts its market value into spin charge, and outputs compressed supplies, tactical gear, or prism jackpots via a 3x1 slot reel. Safe to add mid-save; deconstruct all units and clear undo buffers before removing this mod.</description>
+    <description>An industrial scrap shredder and stochastic recombinator. Absorbs battlefield loot and junk from a designated input zone or adjacent hoppers, converts its market value into spin charge, and outputs compressed supplies, tactical gear, or prism jackpots via a 3x1 slot reel. Safe to add mid-save; deconstruct all units and clear undo buffers before removing this mod.</description>
     <thingClass>ScrapSlot.Building_ScrapSlot</thingClass>
     <graphicData>
       <texPath>Things/Building/ScrapSlot/ScrapSlot_Machine</texPath>

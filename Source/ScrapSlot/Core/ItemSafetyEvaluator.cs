@@ -283,14 +283,14 @@ namespace ScrapSlot.Core
             if (item.TotalMarketValue <= 0f || item.StackCount <= 0)
                 return SafetyRejectReason.HardExcluded_ZeroOrNegativeValue;
 
-            // --- Layer 4: Forbid, Designated Zone & Storage Protection ---
+            // --- Layer 4: Forbid, Designated Zone / Hopper & Storage Protection ---
             if (item.IsForbidden)
                 return SafetyRejectReason.Protected_Forbidden;
 
-            if (config.DesignatedZoneOnly && !inExplicitInput)
+            if (!inExplicitInput)
                 return SafetyRejectReason.Protected_OutsideDesignatedZone;
 
-            // Even in radius mode, NEVER touch items inside Adaptive Storage / Deep Storage / Building_Storage
+            // Never touch items inside Adaptive Storage / Deep Storage / Building_Storage
             // unless it is explicitly an adjacent input hopper.
             if (!item.IsInAdjacentInputHopper)
             {
@@ -298,14 +298,7 @@ namespace ScrapSlot.Core
                     return SafetyRejectReason.Protected_StorageBuildingOrMod;
             }
 
-            // Never touch protected Home Area stockpiles in radius mode
-            // unless the user explicitly designated that exact zone as the input zone.
-            if (!inExplicitInput && item.IsInHomeImportantStockpile)
-                return SafetyRejectReason.Protected_HomeImportantStockpile;
-
-            // --- Default Junk Filter ---
-            // Relaxed in designated zone/hopper unless StrictFilterInDesignatedZone is enabled.
-            // Enforced in radius mode whenever UseDefaultJunkFilter is ON.
+            // --- Default Junk Filter (applied only when StrictFilterInDesignatedZone is ON) ---
             if (config.UseDefaultJunkFilter && !useRelaxedDesignatedRules && !isAllowedMechanoidCorpse)
             {
                 bool matchesTainted = item.IsTainted;

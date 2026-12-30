@@ -56,11 +56,19 @@ namespace ScrapSlot
         private readonly HashSet<IntVec3> _cachedHopperCells = new HashSet<IntVec3>();
         private int _hopperCacheTick = -9999;
 
+        // Multi-tick jackpot celebration counter (~1.2s = 72 ticks)
+        private int _jackpotVfxTicksRemaining;
+
         public SpinGaugeAndTagTracker Tracker => _tracker;
         public UndoBufferManager<Thing> UndoBuffer => _undoBuffer;
         public Zone_Stockpile DesignatedInputZone => ResolveDesignatedZone();
 
         public bool IsPowered => _powerComp == null || _powerComp.PowerOn;
+
+        public void StartJackpotWorldCelebration(int durationTicks = 72)
+        {
+            _jackpotVfxTicksRemaining = Math.Max(_jackpotVfxTicksRemaining, durationTicks);
+        }
 
         public override void SpawnSetup(Map map, bool respawningAfterLoad)
         {
@@ -87,6 +95,15 @@ namespace ScrapSlot
             {
                 int currentTick = Find.TickManager?.TicksGame ?? 0;
                 _undoBuffer.TickExpire(currentTick, FinalizeDestroyThing);
+            }
+
+            if (_jackpotVfxTicksRemaining > 0)
+            {
+                _jackpotVfxTicksRemaining--;
+                if (_jackpotVfxTicksRemaining % 14 == 0 && Spawned && Map != null)
+                {
+                    ScrapSlotVfx.PulseJackpotWorldBurst(this);
+                }
             }
         }
 
@@ -330,33 +347,21 @@ namespace ScrapSlot
             var ctx = new RimWorldItemSnapshotBuilder.ScanContext(
                 Map,
                 designatedZone,
-                _cachedHopperCells,
-                config.ProtectHomeNormalStockpiles);
+                _cachedHopperCells);
 
-            // Collect candidate cells efficiently
-            if (config.DesignatedZoneOnly)
+            // Designated input zone + adjacent hoppers only
+            if (designatedZone != null)
             {
-                if (designatedZone != null)
+                var zoneCells = designatedZone.Cells;
+                for (int i = 0; i < zoneCells.Count; i++)
                 {
-                    var zoneCells = designatedZone.Cells;
-                    for (int i = 0; i < zoneCells.Count; i++)
-                    {
-                        ScanCellIntoSnapshots(zoneCells[i], ctx, snapshots, idToThing);
-                    }
-                }
-
-                foreach (var hc in _cachedHopperCells)
-                {
-                    ScanCellIntoSnapshots(hc, ctx, snapshots, idToThing);
+                    ScanCellIntoSnapshots(zoneCells[i], ctx, snapshots, idToThing);
                 }
             }
-            else
+
+            foreach (var hc in _cachedHopperCells)
             {
-                foreach (IntVec3 cell in GenRadial.RadialCellsAround(Position, config.AbsorptionRadius, true))
-                {
-                    if (!cell.InBounds(Map)) continue;
-                    ScanCellIntoSnapshots(cell, ctx, snapshots, idToThing);
-                }
+                ScanCellIntoSnapshots(hc, ctx, snapshots, idToThing);
             }
 
             var report = ItemSafetyEvaluator.EvaluateBatch(snapshots, config);
@@ -404,8 +409,7 @@ namespace ScrapSlot
             var freshCtx = new RimWorldItemSnapshotBuilder.ScanContext(
                 Map,
                 designatedZone,
-                _cachedHopperCells,
-                config.ProtectHomeNormalStockpiles);
+                _cachedHopperCells);
 
             var quarantined = new List<Thing>(report.EligibleItems.Count);
             var tagDelta = new TagDelta();
@@ -419,13 +423,6 @@ namespace ScrapSlot
                     continue;
 
                 if (thing == null || thing.Destroyed || !thing.Spawned || thing.Map != Map)
-                {
-                    skippedOnRevalidate++;
-                    continue;
-                }
-
-                // Radius check if operating in radius mode and not in explicit zone/hopper
-                if (!config.DesignatedZoneOnly && thing.Position.DistanceTo(Position) > config.AbsorptionRadius + 0.5f)
                 {
                     skippedOnRevalidate++;
                     continue;
@@ -517,7 +514,7 @@ namespace ScrapSlot
 
             var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
             var designatedZone = ResolveDesignatedZone();
-            bool hasInputTarget = !config.DesignatedZoneOnly || designatedZone != null || GetAdjacentHopperCellsCached().Count > 0;
+            bool hasInputTarget = designatedZone != null || GetAdjacentHopperCellsCached().Count > 0;
 
             // 1. Absorb Scrap Gizmo
             var absorbCmd = new Command_Action

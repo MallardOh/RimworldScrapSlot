@@ -125,7 +125,11 @@ namespace ScrapSlot
                 {
                     var item = _report.EligibleItems[i];
                     float rowY = i * RowHeight;
-                    string line = $"- {item.Label} (x{item.StackCount}, {Mathf.RoundToInt(item.TotalMarketValue)} silver, {item.TagCategory})";
+                    string line = "ScrapSlot_DryRun_ItemLine".Translate(
+                        item.Label,
+                        item.StackCount,
+                        Mathf.RoundToInt(item.TotalMarketValue),
+                        LocalizeTagCategory(item.TagCategory));
                     Widgets.Label(new Rect(4f, rowY, viewRect.width - 8f, 22f), line);
                 }
             }
@@ -148,6 +152,17 @@ namespace ScrapSlot
                 Close();
             }
             GUI.color = Color.white;
+        }
+
+        private static string LocalizeTagCategory(ScrapTagCategory category)
+        {
+            return category switch
+            {
+                ScrapTagCategory.Weapon => "ScrapSlot_Tag_Weapon".Translate().ToString(),
+                ScrapTagCategory.Apparel => "ScrapSlot_Tag_Apparel".Translate().ToString(),
+                ScrapTagCategory.MechTech => "ScrapSlot_Tag_MechTech".Translate().ToString(),
+                _ => "ScrapSlot_Tag_Other".Translate().ToString()
+            };
         }
     }
 }

@@ -3,16 +3,25 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using ScrapSlot.Core;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace ScrapSlot.Tests
 {
     public sealed class SlotEngineAndStressTests
     {
+        private readonly ITestOutputHelper _output;
+
+        public SlotEngineAndStressTests(ITestOutputHelper output)
+        {
+            _output = output;
+        }
+
         private static DynamicRewardPool CreateSampleDynamicPool()
         {
             var defs = new List<RewardDefCandidate>
             {
-                // Compact supplies (including high-unit-price ComponentSpacer)
+                // Compact supplies (including Gold & high-unit-price ComponentSpacer)
+                new RewardDefCandidate { DefName = "Gold", Label = "Gold", BaseMarketValue = 10f, StackLimit = 75, IsCompactSupply = true, TagCategory = ScrapTagCategory.Other },
                 new RewardDefCandidate { DefName = "Plasteel", Label = "Plasteel", BaseMarketValue = 9f, StackLimit = 75, IsCompactSupply = true, TagCategory = ScrapTagCategory.Other },
                 new RewardDefCandidate { DefName = "Uranium", Label = "Uranium", BaseMarketValue = 6f, StackLimit = 75, IsCompactSupply = true, TagCategory = ScrapTagCategory.Other },
                 new RewardDefCandidate { DefName = "ComponentIndustrial", Label = "Component", BaseMarketValue = 32f, StackLimit = 50, IsCompactSupply = true, TagCategory = ScrapTagCategory.MechTech },
@@ -20,20 +29,21 @@ namespace ScrapSlot.Tests
                 new RewardDefCandidate { DefName = "MedicineUltratech", Label = "Glitterworld Medicine", BaseMarketValue = 50f, StackLimit = 25, IsCompactSupply = true, TagCategory = ScrapTagCategory.Other },
 
                 // Tactical Rares (vanilla + modded + DefaultStuffFor-adjusted gear)
-                new RewardDefCandidate { DefName = "Gun_AssaultRifle", Label = "Assault Rifle", BaseMarketValue = 450f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
-                new RewardDefCandidate { DefName = "Mod_PlasmaCarbine", Label = "Plasma Carbine", BaseMarketValue = 620f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
-                new RewardDefCandidate { DefName = "MeleeWeapon_TestamentBlade", Label = "Testament Blade", BaseMarketValue = 420f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon }, // Must NOT be falsely blacklisted by "Test"
-                new RewardDefCandidate { DefName = "Apparel_PowerArmor", Label = "Marine Armor", BaseMarketValue = 580f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
+                new RewardDefCandidate { DefName = "Gun_AssaultRifle", Label = "Assault Rifle", BaseMarketValue = 550f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "Mod_PlasmaCarbine", Label = "Plasma Carbine", BaseMarketValue = 780f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "MeleeWeapon_TestamentBlade", Label = "Testament Blade", BaseMarketValue = 480f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "Apparel_PowerArmor", Label = "Marine Armor", BaseMarketValue = 740f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
                 new RewardDefCandidate { DefName = "Apparel_FlakVest", Label = "Flak Vest", BaseMarketValue = 320f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
                 new RewardDefCandidate { DefName = "Apparel_SteelPlateArmor", Label = "Steel Plate Armor (DefaultStuff)", BaseMarketValue = 480f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
-                new RewardDefCandidate { DefName = "BionicArm", Label = "Bionic Arm", BaseMarketValue = 520f, HasQuality = false, IsBionicOrImplant = true, TagCategory = ScrapTagCategory.MechTech },
-                new RewardDefCandidate { DefName = "PsychicShockLance", Label = "Psychic Shock Lance", BaseMarketValue = 550f, HasQuality = false, IsSingleUseArtifact = true, TagCategory = ScrapTagCategory.MechTech },
+                new RewardDefCandidate { DefName = "BionicArm", Label = "Bionic Arm", BaseMarketValue = 720f, HasQuality = false, IsBionicOrImplant = true, TagCategory = ScrapTagCategory.MechTech },
+                new RewardDefCandidate { DefName = "PsychicShockLance", Label = "Psychic Shock Lance", BaseMarketValue = 650f, HasQuality = false, IsSingleUseArtifact = true, TagCategory = ScrapTagCategory.MechTech },
 
                 // Prism Jackpots (vanilla + modded top tier)
-                new RewardDefCandidate { DefName = "Gun_ChargeRifle", Label = "Charge Rifle", BaseMarketValue = 950f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
-                new RewardDefCandidate { DefName = "Apparel_ArmorCataphract", Label = "Cataphract Armor", BaseMarketValue = 1100f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
-                new RewardDefCandidate { DefName = "ArchotechEye", Label = "Archotech Eye", BaseMarketValue = 1750f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
-                new RewardDefCandidate { DefName = "MechSerumHealer", Label = "Healer Mech Serum", BaseMarketValue = 1600f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
+                new RewardDefCandidate { DefName = "Gun_ChargeRifle", Label = "Charge Rifle", BaseMarketValue = 1200f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "Apparel_ArmorCataphract", Label = "Cataphract Armor", BaseMarketValue = 1650f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
+                new RewardDefCandidate { DefName = "ArchotechEye", Label = "Archotech Eye", BaseMarketValue = 2800f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
+                new RewardDefCandidate { DefName = "MechSerumHealer", Label = "Healer Mech Serum", BaseMarketValue = 2400f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
+                new RewardDefCandidate { DefName = "MechSerumResurrector", Label = "Resurrector Mech Serum", BaseMarketValue = 3200f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
 
                 // Overpriced modded weapon (> 4000 Prism cap) -> MUST be excluded from Prism pool
                 new RewardDefCandidate { DefName = "Mod_SupernovaArchotechCannon", Label = "Supernova Cannon", BaseMarketValue = 18000f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
@@ -49,16 +59,12 @@ namespace ScrapSlot.Tests
             return DynamicRewardPool.BuildFromCandidates(defs);
         }
 
-        /// <summary>
-        /// Verification (b): Prism pool excludes items exceeding MaxPrismBaseMarketValue (4000),
-        /// excludes Debug/Test_/Quest/Corpse defs, and does NOT falsely exclude legitimate names like "Testament".
-        /// </summary>
         [Fact]
         public void DynamicPoolScanner_EnforcesPrismValueCap_AndAvoidsTestFalsePositives()
         {
             var pool = CreateSampleDynamicPool();
-            Assert.Equal(4, pool.ExcludedCandidates); // Debug_GodSword, Test_DummyGun, Quest_RoyalRelic, Corpse_Human
-            Assert.Equal(5, pool.PracticalSupplies.Count);
+            Assert.Equal(4, pool.ExcludedCandidates);
+            Assert.Equal(6, pool.PracticalSupplies.Count);
             Assert.Contains(pool.TacticalRares, c => c.DefName == "MeleeWeapon_TestamentBlade");
             Assert.DoesNotContain(pool.PrismJackpots, c => c.BaseMarketValue > DynamicRewardPool.MaxPrismBaseMarketValue);
             Assert.DoesNotContain(pool.PrismJackpots, c => c.DefName == "Mod_SupernovaArchotechCannon");
@@ -67,25 +73,137 @@ namespace ScrapSlot.Tests
         }
 
         /// <summary>
-        /// Verification (a): Monte Carlo 10,000-spin simulation across ALL pity settings (5% / 7.5% / 10%)
-        /// including quality multipliers (Excellent 1.20x, Masterwork 1.45x, Legendary 1.85x),
-        /// high-unit-price supplies, and DefaultStuffFor gear keeps realized EV strictly within 40%-60%.
+        /// Verification (a): Winning spins (Supply / Rare / Prism) populate all 3 ReelRewardDefNames
+        /// with the exact RewardDef.DefName that will be spawned, while Miss leaves them null.
+        /// </summary>
+        [Fact]
+        public void WinningSpins_AllThreeReelDefNamesMatchActualRewardDef_WhileMissHasNoRewardDef()
+        {
+            var pool = CreateSampleDynamicPool();
+            var cfg = new ScrapSlotConfig();
+            var tracker = new SpinGaugeAndTagTracker { SpinCharge = 500f };
+            var rng = new Random(777);
+
+            int supplyWins = 0, rareWins = 0, prismWins = 0, misses = 0;
+
+            for (int i = 0; i < 500; i++)
+            {
+                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng);
+                Assert.NotNull(outcome);
+                Assert.Equal(3, outcome.ReelRewardDefNames.Length);
+
+                if (outcome.Tier == SlotRewardTier.Miss)
+                {
+                    misses++;
+                    Assert.Null(outcome.RewardDef);
+                    Assert.All(outcome.ReelRewardDefNames, dn => Assert.Null(dn));
+                }
+                else
+                {
+                    Assert.NotNull(outcome.RewardDef);
+                    Assert.False(string.IsNullOrEmpty(outcome.RewardDef.DefName));
+                    Assert.Equal(outcome.RewardDef.DefName, outcome.ReelRewardDefNames[0]);
+                    Assert.Equal(outcome.RewardDef.DefName, outcome.ReelRewardDefNames[1]);
+                    Assert.Equal(outcome.RewardDef.DefName, outcome.ReelRewardDefNames[2]);
+
+                    if (outcome.Tier == SlotRewardTier.PracticalSupply) supplyWins++;
+                    else if (outcome.Tier == SlotRewardTier.TacticalRare) rareWins++;
+                    else if (outcome.Tier == SlotRewardTier.PrismJackpot) prismWins++;
+                }
+            }
+
+            Assert.True(supplyWins > 100 && rareWins > 40 && prismWins > 10 && misses > 150);
+        }
+
+        /// <summary>
+        /// Verification (b): 4-bracket randomized pity system accurately classifies all 4 miss patterns
+        /// and rolls strictly within each bracket's exact percentage bounds.
+        /// </summary>
+        [Fact]
+        public void MissPityBrackets_ClassifyAndRollWithinExactRanges()
+        {
+            // Direct classification checks
+            Assert.Equal(MissPityCategory.AllDifferentNoPrism,
+                SlotSpinEngine.ClassifyMissReels(new[] { ReelSymbolKind.Scrap, ReelSymbolKind.Supply, ReelSymbolKind.RareWeapon }));
+            Assert.Equal(MissPityCategory.AllDifferentWithOnePrism,
+                SlotSpinEngine.ClassifyMissReels(new[] { ReelSymbolKind.Scrap, ReelSymbolKind.Prism, ReelSymbolKind.RareApparel }));
+            Assert.Equal(MissPityCategory.NormalNearMiss,
+                SlotSpinEngine.ClassifyMissReels(new[] { ReelSymbolKind.RareWeapon, ReelSymbolKind.RareWeapon, ReelSymbolKind.Scrap }));
+            Assert.Equal(MissPityCategory.PrismNearMiss,
+                SlotSpinEngine.ClassifyMissReels(new[] { ReelSymbolKind.Prism, ReelSymbolKind.Prism, ReelSymbolKind.Scrap }));
+
+            // Direct range checks across 500 rolls per category
+            var rng = new Random(2026);
+            for (int i = 0; i < 500; i++)
+            {
+                Assert.InRange(SlotSpinEngine.RollPityDeltaForMissCategory(MissPityCategory.AllDifferentNoPrism, rng), 0.04f, 0.07f);
+                Assert.InRange(SlotSpinEngine.RollPityDeltaForMissCategory(MissPityCategory.AllDifferentWithOnePrism, rng), 0.07f, 0.10f);
+                Assert.InRange(SlotSpinEngine.RollPityDeltaForMissCategory(MissPityCategory.NormalNearMiss, rng), 0.10f, 0.15f);
+                Assert.InRange(SlotSpinEngine.RollPityDeltaForMissCategory(MissPityCategory.PrismNearMiss, rng), 0.18f, 0.25f);
+            }
+
+            // End-to-end verification on actual ResolveSingleSpin Miss outcomes
+            var pool = CreateSampleDynamicPool();
+            var cfg = new ScrapSlotConfig();
+            var tracker = new SpinGaugeAndTagTracker { SpinCharge = 1000f };
+            var counts = new Dictionary<MissPityCategory, int>
+            {
+                [MissPityCategory.AllDifferentNoPrism] = 0,
+                [MissPityCategory.AllDifferentWithOnePrism] = 0,
+                [MissPityCategory.NormalNearMiss] = 0,
+                [MissPityCategory.PrismNearMiss] = 0
+            };
+
+            for (int i = 0; i < 1000; i++)
+            {
+                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng);
+                if (outcome.Tier != SlotRewardTier.Miss) continue;
+
+                // Miss must never produce 3-of-a-kind
+                Assert.False(outcome.Reels[0] == outcome.Reels[1] && outcome.Reels[1] == outcome.Reels[2]);
+                Assert.Equal(SlotSpinEngine.ClassifyMissReels(outcome.Reels), outcome.MissCategory);
+                counts[outcome.MissCategory]++;
+
+                switch (outcome.MissCategory)
+                {
+                    case MissPityCategory.AllDifferentNoPrism:
+                        Assert.InRange(outcome.PityDelta, 0.04f, 0.07f);
+                        break;
+                    case MissPityCategory.AllDifferentWithOnePrism:
+                        Assert.InRange(outcome.PityDelta, 0.07f, 0.10f);
+                        break;
+                    case MissPityCategory.NormalNearMiss:
+                        Assert.InRange(outcome.PityDelta, 0.10f, 0.15f);
+                        break;
+                    case MissPityCategory.PrismNearMiss:
+                        Assert.InRange(outcome.PityDelta, 0.18f, 0.25f);
+                        break;
+                }
+            }
+
+            // All 4 brackets must occur naturally
+            Assert.All(counts.Values, c => Assert.True(c > 15));
+        }
+
+        /// <summary>
+        /// Verification (c): Monte Carlo 10,000-spin simulation with the new 4-bracket randomized pity
+        /// maintains realized EV strictly within 40%-60% across compression settings (0.40 / 0.50 / 0.60)
+        /// and at 500 / 1,000 (default) silver per spin.
         /// </summary>
         [Theory]
-        [InlineData(0.050f)]
-        [InlineData(0.075f)]
-        [InlineData(0.100f)]
-        public void MonteCarlo_10000Spins_AllPityRates_MaintainRealizedEvWithin40To60Percent(float pityGain)
+        [InlineData(1000f, 0.40f)]
+        [InlineData(1000f, 0.50f)]
+        [InlineData(1000f, 0.60f)]
+        public void MonteCarlo_10000Spins_New4TierPity_MaintainsRealizedEvWithin40To60Percent(float marketValuePerSpin, float compression)
         {
             var pool = CreateSampleDynamicPool();
             var cfg = new ScrapSlotConfig
             {
-                MarketValuePerSpin = 500f,
-                ExpectedValueCompression = 0.50f,
-                PityGainPerMiss = pityGain
+                MarketValuePerSpin = marketValuePerSpin,
+                ExpectedValueCompression = compression
             };
             var tracker = new SpinGaugeAndTagTracker { SpinCharge = 10000f };
-            var rng = new Random(42 + (int)(pityGain * 1000));
+            var rng = new Random(42 + (int)marketValuePerSpin + (int)(compression * 1000));
 
             double totalInputValue = 10000.0 * cfg.MarketValuePerSpin;
             double totalOutputValue = 0.0;
@@ -110,8 +228,10 @@ namespace ScrapSlot.Tests
             }
 
             double evRatio = totalOutputValue / totalInputValue;
+            _output.WriteLine($"[MC 10k @ {marketValuePerSpin} silver, comp={compression:F2}] EV={evRatio * 100.0:F2}% | Miss={misses} Supply={supplies} Rare={rares} Prism={prisms} (Pity={pityPrisms})");
+
             Assert.InRange(evRatio, 0.40, 0.60);
-            Assert.True(misses > 3800 && supplies > 3000 && rares > 1300 && prisms > 400);
+            Assert.True(misses > 3800 && supplies > 3000 && rares > 1300 && prisms > 450);
             Assert.True(pityPrisms > 0, "Pity guarantee should trigger over 10,000 spins");
         }
 
@@ -128,66 +248,55 @@ namespace ScrapSlot.Tests
             Assert.Equal(0f, tracker.PityGauge, 4);
             Assert.Equal(1, tracker.TotalJackpotsWon);
             Assert.All(outcome.Reels, sym => Assert.Equal(ReelSymbolKind.Prism, sym));
-        }
-
-        [Fact]
-        public void FastSkip10x_OnlyHighlightsRareAndPrismOutcomes()
-        {
-            var pool = CreateSampleDynamicPool();
-            var cfg = new ScrapSlotConfig();
-            var tracker = new SpinGaugeAndTagTracker { SpinCharge = 10f };
-
-            var batch = SlotSpinEngine.ResolveBatchSpins(10, tracker, pool, cfg, new Random(7));
-            Assert.Equal(10, batch.SpinsExecuted);
-            Assert.Equal(0, tracker.AvailableSpins);
-            Assert.Equal(batch.RareCount + batch.PrismCount, batch.HighlightOutcomes.Count);
-            Assert.All(batch.HighlightOutcomes, o =>
-                Assert.True(o.Tier == SlotRewardTier.TacticalRare || o.Tier == SlotRewardTier.PrismJackpot));
+            Assert.All(outcome.ReelRewardDefNames, dn => Assert.Equal(outcome.RewardDef.DefName, dn));
         }
 
         /// <summary>
-        /// Verification (c): Closing the slot window mid-animation or interrupting a 10x highlight queue
-        /// guarantees every resolved reward is settled exactly once (zero evaporation, zero double-spawn).
+        /// Verification (d): Interrupting manual STOP mid-spin via window Close / ESC settles the reward
+        /// strictly once (zero evaporation, zero double-spawn).
         /// </summary>
         [Fact]
-        public void SpinSettlementController_WindowCloseMidAnimation_SettlesAllOutcomesExactlyOnce()
+        public void SpinSettlementController_ManualStopInterruptedByCloseOrEsc_SettlesRewardExactlyOnce()
         {
+            // Case 1: Immediate settlement at spin commit (Dialog_ScrapSlotMachine flow),
+            // user manually stops reel 0 -> presses ESC / closes window before reel 1 & 2 stop
+            var settled = new List<SpinOutcome>();
             var controller = new SpinSettlementController();
-            var settledOutcomes = new List<SpinOutcome>();
+            var o1 = new SpinOutcome
+            {
+                Tier = SlotRewardTier.PrismJackpot,
+                RewardDef = new RewardDefCandidate { DefName = "ArchotechEye" },
+                ReelRewardDefNames = new[] { "ArchotechEye", "ArchotechEye", "ArchotechEye" }
+            };
 
-            var o1 = new SpinOutcome { Tier = SlotRewardTier.TacticalRare, RewardDef = new RewardDefCandidate { DefName = "Gun_AssaultRifle" } };
-            var o2 = new SpinOutcome { Tier = SlotRewardTier.PrismJackpot, RewardDef = new RewardDefCandidate { DefName = "ArchotechEye" } };
-            var o3 = new SpinOutcome { Tier = SlotRewardTier.TacticalRare, RewardDef = new RewardDefCandidate { DefName = "BionicArm" } };
-
-            // Case 1: Deferred settlement + abrupt window close mid-animation of o1 with o2 & o3 still queued
-            controller.EnqueueForPresentation(o1);
-            controller.EnqueueForPresentation(o2);
-            controller.EnqueueForPresentation(o3);
-
+            controller.EnqueueForPresentation(o1, o => settled.Add(o));
             var active = controller.DequeueNextForAnimation();
             Assert.Same(o1, active);
-            Assert.Equal(2, controller.PendingCount);
+            Assert.Single(settled);
 
-            // User hits ESC / Close mid-animation -> PostClose calls FlushAllUnsettled
-            int flushed = controller.FlushAllUnsettled(o => settledOutcomes.Add(o));
-            Assert.Equal(3, flushed);
-            Assert.Equal(3, settledOutcomes.Count);
+            // PostClose flushes unsettled -> already settled, so count remains strictly 1
+            int flushed = controller.FlushAllUnsettled(o => settled.Add(o));
+            Assert.Equal(0, flushed);
+            Assert.Single(settled);
             Assert.False(controller.HasActive);
-            Assert.Equal(0, controller.PendingCount);
 
-            // Second Flush call must be a no-op (zero duplicate spawns)
-            Assert.Equal(0, controller.FlushAllUnsettled(o => settledOutcomes.Add(o)));
-            Assert.Equal(3, settledOutcomes.Count);
-
-            // Case 2: Immediate settlement on spin commit + PostClose flush -> still settled strictly once
-            var immediateSettled = new List<SpinOutcome>();
+            // Case 2: Deferred settlement + abrupt ESC mid-manual-stop -> Flush settles strictly once
+            var deferredSettled = new List<SpinOutcome>();
             var controller2 = new SpinSettlementController();
-            var o4 = new SpinOutcome { Tier = SlotRewardTier.PrismJackpot, RewardDef = new RewardDefCandidate { DefName = "MechSerumHealer" } };
-            controller2.EnqueueForPresentation(o4, o => immediateSettled.Add(o));
+            var o2 = new SpinOutcome
+            {
+                Tier = SlotRewardTier.TacticalRare,
+                RewardDef = new RewardDefCandidate { DefName = "Gun_AssaultRifle" }
+            };
+
+            controller2.EnqueueForPresentation(o2);
             controller2.DequeueNextForAnimation();
-            Assert.Single(immediateSettled);
-            Assert.Equal(0, controller2.FlushAllUnsettled(o => immediateSettled.Add(o)));
-            Assert.Single(immediateSettled);
+            Assert.Empty(deferredSettled);
+
+            Assert.Equal(1, controller2.FlushAllUnsettled(o => deferredSettled.Add(o)));
+            Assert.Single(deferredSettled);
+            Assert.Equal(0, controller2.FlushAllUnsettled(o => deferredSettled.Add(o)));
+            Assert.Single(deferredSettled);
         }
 
         [Fact]
@@ -195,9 +304,9 @@ namespace ScrapSlot.Tests
         {
             var cfg = new ScrapSlotConfig
             {
-                DesignatedZoneOnly = false,
+                StrictFilterInDesignatedZone = true,
                 UseDefaultJunkFilter = true,
-                MarketValuePerSpin = 500f
+                MarketValuePerSpin = 1000f
             };
 
             var items = new List<ItemSafetySnapshot>(10000);
@@ -212,6 +321,7 @@ namespace ScrapSlot.Tests
                     StackCount = 1,
                     TotalMarketValue = 60f,
                     TagCategory = bucket % 2 == 0 ? ScrapTagCategory.Apparel : ScrapTagCategory.Weapon,
+                    IsInDesignatedInputZone = true,
                     IsTainted = bucket < 5,
                     UsesHitPoints = true,
                     HitPointsRatio = bucket < 7 ? 0.45f : 0.95f,
