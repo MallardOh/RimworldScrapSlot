@@ -69,6 +69,11 @@ namespace ScrapSlot.Tests
             var customCompModItem = MakeEligibleTaintedApparel("mod-custom");
             customCompModItem.CompTypeNames = new[] { "Verse.CompQuality", "CustomRPGMod.CompSoulboundRelicCharge" };
             Assert.Equal(SafetyRejectReason.HardExcluded_UnknownCustomComp, ItemSafetyEvaluator.Evaluate(customCompModItem, cfg));
+
+            // CompUseEffect (single-use artifacts / trainers / serums) is NOT in benign allowlist
+            var useEffectItem = MakeEligibleTaintedApparel("use-effect");
+            useEffectItem.CompTypeNames = new[] { "RimWorld.CompUseEffect" };
+            Assert.Equal(SafetyRejectReason.HardExcluded_UnknownCustomComp, ItemSafetyEvaluator.Evaluate(useEffectItem, cfg));
         }
 
         [Fact]
@@ -85,10 +90,10 @@ namespace ScrapSlot.Tests
             forbidden.IsForbidden = true;
             Assert.Equal(SafetyRejectReason.Protected_Forbidden, ItemSafetyEvaluator.Evaluate(forbidden, radiusCfg));
 
-            // Neat Storage container -> MUST be rejected
-            var neatStorageItem = MakeEligibleTaintedApparel("neat", inDesignatedZone: false);
-            neatStorageItem.StorageContainerTypeName = "NeatStorage.Building_NeatStorageShelf";
-            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(neatStorageItem, radiusCfg));
+            // LWM Deep Storage container -> MUST be rejected
+            var deepStorageItem = MakeEligibleTaintedApparel("deep", inDesignatedZone: false);
+            deepStorageItem.StorageContainerTypeName = "LWM.DeepStorage.CompDeepStorage";
+            Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(deepStorageItem, radiusCfg));
 
             // Adaptive Storage Framework container -> MUST be rejected
             var adaptiveStorageItem = MakeEligibleTaintedApparel("asf", inDesignatedZone: false);
@@ -100,7 +105,10 @@ namespace ScrapSlot.Tests
             vanillaShelfItem.IsInStorageBuilding = true;
             Assert.Equal(SafetyRejectReason.Protected_StorageBuildingOrMod, ItemSafetyEvaluator.Evaluate(vanillaShelfItem, radiusCfg));
 
-            // Home Area high-priority stockpile -> MUST be rejected in radius mode
+            // Unrelated building name containing bare "Storage" word should NOT over-match
+            Assert.False(ItemSafetyEvaluator.IsProtectedStorageContainerType("SomeMod.Building_ColdStorageFloorLamp"));
+
+            // Home Area protected stockpile -> MUST be rejected in radius mode
             var homeVaultItem = MakeEligibleTaintedApparel("home-vault", inDesignatedZone: false);
             homeVaultItem.IsInHomeImportantStockpile = true;
             Assert.Equal(SafetyRejectReason.Protected_HomeImportantStockpile, ItemSafetyEvaluator.Evaluate(homeVaultItem, radiusCfg));
@@ -111,7 +119,9 @@ namespace ScrapSlot.Tests
         {
             var defaultCfg = new ScrapSlotConfig(); // DesignatedZoneOnly = true by default
             Assert.True(defaultCfg.DesignatedZoneOnly);
+            Assert.True(defaultCfg.ProtectHomeNormalStockpiles);
             Assert.False(defaultCfg.SkipDryRunConfirmation); // Dry-Run ON by default
+            Assert.Equal(30, defaultCfg.UndoTimeoutSeconds);
 
             var outside = MakeEligibleTaintedApparel("outside", inDesignatedZone: false);
             Assert.Equal(SafetyRejectReason.Protected_OutsideDesignatedZone, ItemSafetyEvaluator.Evaluate(outside, defaultCfg));
@@ -129,21 +139,18 @@ namespace ScrapSlot.Tests
         {
             var cfg = new ScrapSlotConfig { DesignatedZoneOnly = true, UseDefaultJunkFilter = true };
 
-            // Clean, high-HP Normal rifle -> protected by default filter
             var cleanNormal = MakeEligibleTaintedApparel("clean-normal");
             cleanNormal.IsTainted = false;
             cleanNormal.HitPointsRatio = 0.90f;
             cleanNormal.Quality = ScrapItemQuality.Normal;
             Assert.Equal(SafetyRejectReason.FilteredOut_DefaultJunkFilter, ItemSafetyEvaluator.Evaluate(cleanNormal, cfg));
 
-            // Clean, damaged (55% HP) Excellent rifle -> protected by default filter (quality > Normal)
             var damagedExcellent = MakeEligibleTaintedApparel("damaged-excellent");
             damagedExcellent.IsTainted = false;
             damagedExcellent.HitPointsRatio = 0.55f;
             damagedExcellent.Quality = ScrapItemQuality.Excellent;
             Assert.Equal(SafetyRejectReason.FilteredOut_DefaultJunkFilter, ItemSafetyEvaluator.Evaluate(damagedExcellent, cfg));
 
-            // Clean, damaged (55% HP) Poor rifle -> ELIGIBLE
             var damagedPoor = MakeEligibleTaintedApparel("damaged-poor");
             damagedPoor.IsTainted = false;
             damagedPoor.HitPointsRatio = 0.55f;
@@ -188,6 +195,84 @@ namespace ScrapSlot.Tests
             Assert.Equal(0.50f, report.SpinChargeDelta, 3);
             Assert.Equal(1, report.WeaponCount);
             Assert.Equal(1, report.ApparelCount);
+        }
+
+        /// <summary>
+        /// Verification (d): Re-validation at Dry-Run confirmation time rejects items that became
+        /// Forbidden, moved outside the designated zone, or changed stack count / value.
+        /// </summary>
+        [Fact]
+        public void DryRunConfirmationRevalidation_RejectsForbiddenOrMovedItems_AndUsesUpdatedStackValue()
+        {
+            var cfg = new ScrapSlotConfig { MarketValuePerSpin = 500f, DesignatedZoneOnly = true };
+
+            // Initial Dry-Run scan: all 3 items were eligible (total 400 silver)
+            var initialScan = new List<ItemSafetySnapshot>
+            {
+                MakeEligibleTaintedApparel("item-forbid-later", inDesignatedZone: true),
+                MakeEligibleTaintedApparel("item-moved-later", inDesignatedZone: true),
+                new ItemSafetySnapshot
+                {
+                    ItemId = "item-stack-changed",
+                    DefName = "Apparel_Pants",
+                    StackCount = 2,
+                    TotalMarketValue = 160f,
+                    TagCategory = ScrapTagCategory.Apparel,
+                    IsInDesignatedInputZone = true,
+                    IsTainted = true
+                }
+            };
+
+            var initialReport = ItemSafetyEvaluator.EvaluateBatch(initialScan, cfg);
+            Assert.Equal(3, initialReport.EligibleItems.Count);
+            Assert.Equal(400f, initialReport.TotalMarketValue, 2);
+
+            // State changes before user clicks Confirm:
+            // 1) item-forbid-later becomes Forbidden
+            // 2) item-moved-later is hauled outside the designated input zone
+            // 3) item-stack-changed loses 1 stack (value drops from 160 -> 80)
+            var freshSnapshots = new List<ItemSafetySnapshot>
+            {
+                new ItemSafetySnapshot
+                {
+                    ItemId = "item-forbid-later",
+                    DefName = "Apparel_Parka",
+                    StackCount = 1,
+                    TotalMarketValue = 120f,
+                    IsInDesignatedInputZone = true,
+                    IsTainted = true,
+                    IsForbidden = true
+                },
+                new ItemSafetySnapshot
+                {
+                    ItemId = "item-moved-later",
+                    DefName = "Apparel_Parka",
+                    StackCount = 1,
+                    TotalMarketValue = 120f,
+                    IsInDesignatedInputZone = false,
+                    IsTainted = true
+                },
+                new ItemSafetySnapshot
+                {
+                    ItemId = "item-stack-changed",
+                    DefName = "Apparel_Pants",
+                    StackCount = 1,
+                    TotalMarketValue = 80f,
+                    TagCategory = ScrapTagCategory.Apparel,
+                    IsInDesignatedInputZone = true,
+                    IsTainted = true
+                }
+            };
+
+            var revalidated = ItemSafetyEvaluator.RevalidateConfirmedBatch(freshSnapshots, cfg);
+
+            Assert.Single(revalidated.EligibleItems);
+            Assert.Equal("item-stack-changed", revalidated.EligibleItems[0].ItemId);
+            Assert.Equal(2, revalidated.RejectedItems.Count);
+            Assert.Contains(revalidated.RejectedItems, r => r.Reason == SafetyRejectReason.Protected_Forbidden);
+            Assert.Contains(revalidated.RejectedItems, r => r.Reason == SafetyRejectReason.Protected_OutsideDesignatedZone);
+            Assert.Equal(80f, revalidated.TotalMarketValue, 2);
+            Assert.Equal(80f / 500f, revalidated.SpinChargeDelta, 4);
         }
     }
 }

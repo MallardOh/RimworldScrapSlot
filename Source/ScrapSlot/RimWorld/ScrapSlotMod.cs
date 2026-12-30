@@ -12,9 +12,13 @@ namespace ScrapSlot
         public float PityGainPerMiss = 0.075f;
         public int AbsorptionRadius = 12;
         public bool DesignatedZoneOnly = true;
+        public bool ProtectHomeNormalStockpiles = true;
         public bool UseDefaultJunkFilter = true;
         public bool SkipDryRunConfirmation = false;
-        public int UndoTimeoutSeconds = 10;
+        /// <summary>
+        /// 0 = keep until next spin; 10..120 = timer in seconds (default 30s for 3x-4x speed comfort).
+        /// </summary>
+        public int UndoTimeoutSeconds = 30;
 
         public override void ExposeData()
         {
@@ -24,9 +28,10 @@ namespace ScrapSlot
             Scribe_Values.Look(ref PityGainPerMiss, "pityGainPerMiss", 0.075f);
             Scribe_Values.Look(ref AbsorptionRadius, "absorptionRadius", 12);
             Scribe_Values.Look(ref DesignatedZoneOnly, "designatedZoneOnly", true);
+            Scribe_Values.Look(ref ProtectHomeNormalStockpiles, "protectHomeNormalStockpiles", true);
             Scribe_Values.Look(ref UseDefaultJunkFilter, "useDefaultJunkFilter", true);
             Scribe_Values.Look(ref SkipDryRunConfirmation, "skipDryRunConfirmation", false);
-            Scribe_Values.Look(ref UndoTimeoutSeconds, "undoTimeoutSeconds", 10);
+            Scribe_Values.Look(ref UndoTimeoutSeconds, "undoTimeoutSeconds", 30);
         }
 
         public ScrapSlotConfig ToConfig()
@@ -38,6 +43,7 @@ namespace ScrapSlot
                 PityGainPerMiss = PityGainPerMiss,
                 AbsorptionRadius = AbsorptionRadius,
                 DesignatedZoneOnly = DesignatedZoneOnly,
+                ProtectHomeNormalStockpiles = ProtectHomeNormalStockpiles,
                 UseDefaultJunkFilter = UseDefaultJunkFilter,
                 SkipDryRunConfirmation = SkipDryRunConfirmation,
                 UndoTimeoutSeconds = UndoTimeoutSeconds,
@@ -80,11 +86,16 @@ namespace ScrapSlot
             Settings.AbsorptionRadius = Mathf.RoundToInt(listing.Slider(Settings.AbsorptionRadius, 3f, 35f));
 
             listing.Gap(6f);
-            listing.Label("ScrapSlot_Setting_UndoSeconds".Translate(Settings.UndoTimeoutSeconds));
-            Settings.UndoTimeoutSeconds = Mathf.RoundToInt(listing.Slider(Settings.UndoTimeoutSeconds, 5f, 10f));
+            string undoLabel = Settings.UndoTimeoutSeconds <= 0
+                ? "ScrapSlot_Setting_UndoUntilNextSpin".Translate().ToString()
+                : "ScrapSlot_Setting_UndoSeconds".Translate(Settings.UndoTimeoutSeconds).ToString();
+            listing.Label(undoLabel);
+            float rawUndo = listing.Slider(Settings.UndoTimeoutSeconds, 0f, 120f);
+            Settings.UndoTimeoutSeconds = rawUndo < 5f ? 0 : Mathf.Clamp(Mathf.RoundToInt(rawUndo / 5f) * 5, 10, 120);
 
             listing.Gap(10f);
             listing.CheckboxLabeled("ScrapSlot_Setting_DesignatedOnly".Translate(), ref Settings.DesignatedZoneOnly);
+            listing.CheckboxLabeled("ScrapSlot_Setting_ProtectHomeNormal".Translate(), ref Settings.ProtectHomeNormalStockpiles);
             listing.CheckboxLabeled("ScrapSlot_Setting_DefaultFilter".Translate(), ref Settings.UseDefaultJunkFilter);
             listing.CheckboxLabeled("ScrapSlot_Setting_InstantAbsorb".Translate(), ref Settings.SkipDryRunConfirmation);
 

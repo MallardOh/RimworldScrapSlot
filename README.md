@@ -31,7 +31,12 @@ dotnet build Source/ScrapSlot/ScrapSlot.csproj -c Release
 dotnet test Tests/ScrapSlot.Tests/ScrapSlot.Tests.csproj -c Release
 ```
 
+## Technical Notes & Known Limitations
+
+- **Quest indirect references**: `RimWorldItemSnapshotBuilder` checks `thing.questTags`, `Quest.QuestLookTargets`, and every active `QuestPart.QuestLookTargets`. Custom modded `QuestPart` subclasses that store private `Thing` references without exposing `QuestLookTargets` or `questTags` cannot be generically detected without Harmony/reflection; keep `DesignatedZoneOnly` enabled (default) for maximum safety.
+- **RimWorld 1.7 Def filtering**: `RimWorldDefPoolBuilder` filters non-spawnable/debug defs via `generateAllowChance <= 0`, `isUnfinishedThing`, `destroyOnDrop`, `thingSetMakerTags` (`Debug`), and token-safe defName checks (`ThingDef.menuHidden` is not present in RimWorld 1.7.5041 reference assemblies).
+
 ## Phase 2 Roadmap (Next)
 
 - Adjacent compact Core Modules (1–2 tiles): `Weapon Focus`, `Archotech/Implant Gamble`, `Safe Supply` (pure probability modifiers, no new currencies).
-- Upgraded art/SFX replacing MVP placeholders and enhanced Prism Jackpot Skyfaller/banner VFX.
+- Enhanced Prism Jackpot Skyfaller/banner VFX.

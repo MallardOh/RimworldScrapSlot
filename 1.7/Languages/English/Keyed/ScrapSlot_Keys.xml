@@ -20,7 +20,13 @@
   <ScrapSlot_Inspect_Zone>Input zone: {0}</ScrapSlot_Inspect_Zone>
   <ScrapSlot_Inspect_ZoneNone>None (link a stockpile zone)</ScrapSlot_Inspect_ZoneNone>
   <ScrapSlot_Inspect_UndoPending>Undo buffer: {0} batch(es), {1} item(s) — expires in {2}s</ScrapSlot_Inspect_UndoPending>
+  <ScrapSlot_Inspect_UndoPendingUntilSpin>Undo buffer: {0} batch(es), {1} item(s) — kept until next spin</ScrapSlot_Inspect_UndoPendingUntilSpin>
   <ScrapSlot_Inspect_TagBias>Tag bias: Wpn {0}% / App {1}% / Tech {2}% / Other {3}%</ScrapSlot_Inspect_TagBias>
+
+  <!-- Undo & Spin safety messages -->
+  <ScrapSlot_Undo_DropFailedRetry>Could not place {0} item(s) from Undo buffer. Clear space around the machine and retry Undo.</ScrapSlot_Undo_DropFailedRetry>
+  <ScrapSlot_Undo_DeSpawnDroppedWarning>{0} quarantined Undo item(s) could not be dropped during machine removal and were finalized.</ScrapSlot_Undo_DeSpawnDroppedWarning>
+  <ScrapSlot_Spin_MapMissingRefund>Could not drop slot reward on the map; 1 spin charge was refunded.</ScrapSlot_Spin_MapMissingRefund>
 
   <!-- Dry-run preview -->
   <ScrapSlot_DryRun_Title>Confirm Scrap Absorption (Dry-Run)</ScrapSlot_DryRun_Title>
@@ -50,7 +56,9 @@
   <ScrapSlot_Setting_PityGain>Pity gauge gain per miss (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
   <ScrapSlot_Setting_Radius>Default absorption radius (tiles): {0}</ScrapSlot_Setting_Radius>
   <ScrapSlot_Setting_DesignatedOnly>Designated input zone only (recommended, safer)</ScrapSlot_Setting_DesignatedOnly>
+  <ScrapSlot_Setting_ProtectHomeNormal>Protect Normal+ priority stockpiles in Home Area (radius mode)</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>Use default junk filter (Tainted OR HP &lt;= 60% &amp; Awful~Normal)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Skip Dry-Run confirmation popup (Instant Absorb - OFF by default)</ScrapSlot_Setting_InstantAbsorb>
   <ScrapSlot_Setting_UndoSeconds>Undo quarantine buffer timeout (seconds): {0}s</ScrapSlot_Setting_UndoSeconds>
+  <ScrapSlot_Setting_UndoUntilNextSpin>Undo quarantine buffer timeout: Keep until next spin</ScrapSlot_Setting_UndoUntilNextSpin>
 </LanguageData>

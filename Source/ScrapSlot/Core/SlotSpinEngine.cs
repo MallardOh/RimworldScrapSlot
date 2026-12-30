@@ -43,8 +43,9 @@ namespace ScrapSlot.Core
     }
 
     /// <summary>
-    /// 3x1 single-line slot engine with 4-tier probabilities, 40-60% EV compression,
-    /// dominant tag x2 weighting, pity guarantee at 100%, and 10x fast-skip batch mode.
+    /// 3x1 single-line slot engine with 4-tier probabilities, recalibrated 40-60% EV compression
+    /// (accounting for quality multipliers and 5%-10% pity steady-state), dominant tag x2 weighting,
+    /// pity guarantee at 100%, and 10x fast-skip batch mode.
     /// </summary>
     public static class SlotSpinEngine
     {
@@ -52,6 +53,22 @@ namespace ScrapSlot.Core
         public const double ProbSupply = 0.35;
         public const double ProbRare = 0.16;
         public const double ProbPrism = 0.04;
+
+        /// <summary>
+        /// Recalibrated EV target multipliers relative to TargetEV = MarketValuePerSpin * Compression:
+        /// - Supply: 0.60 * TargetEV (contributes ~0.210 * TargetEV)
+        /// - Rare:   1.55 * TargetEV pre-quality (~1.95 * TargetEV post-quality; contributes ~0.312 * TargetEV)
+        /// - Prism:  4.40 * TargetEV pre-quality (~7.20 * TargetEV post-quality; at ~5.64% pity steady-state contributes ~0.406 * TargetEV)
+        /// Combined realized EV stays within 40%-60% across pity gain 5% / 7.5% / 10%.
+        /// </summary>
+        public const float SupplyTargetMultiplier = 0.60f;
+        public const float RareTargetMultiplier = 1.55f;
+        public const float PrismTargetMultiplier = 4.40f;
+
+        public const float QualityMultExcellent = 1.20f;
+        public const float QualityMultMasterwork = 1.45f;
+        public const float QualityMultLegendary = 1.85f;
+        public const float AvgRareQualityMult = 0.70f * QualityMultExcellent + 0.30f * QualityMultMasterwork; // 1.275
 
         public static SpinOutcome ResolveSingleSpin(
             SpinGaugeAndTagTracker tracker,
@@ -207,16 +224,47 @@ namespace ScrapSlot.Core
             if (pool.PracticalSupplies.Count == 0)
                 return;
 
-            // Practical supply budget ~0.65 * TargetEV
-            float budget = Math.Max(20f, targetEv * 0.65f);
-            var picked = pool.PracticalSupplies[rng.Next(pool.PracticalSupplies.Count)];
-            int stack = (int)Math.Round(budget / Math.Max(1f, picked.BaseMarketValue));
-            stack = Math.Clamp(stack, 1, Math.Max(1, Math.Min(picked.StackLimit, 75)));
+            float budget = Math.Max(20f, targetEv * SupplyTargetMultiplier);
 
+            // Weight supply candidates by how cleanly their clamped stack fits the budget
+            // so high-unit-price supplies (e.g. ComponentSpacer) do not systematically overshoot EV.
+            double totalWeight = 0;
+            var weights = new double[pool.PracticalSupplies.Count];
+            var stacks = new int[pool.PracticalSupplies.Count];
+
+            for (int i = 0; i < pool.PracticalSupplies.Count; i++)
+            {
+                var c = pool.PracticalSupplies[i];
+                int maxStack = Math.Max(1, Math.Min(c.StackLimit, 75));
+                int stack = (int)Math.Round(budget / Math.Max(1f, c.BaseMarketValue));
+                stack = Math.Clamp(stack, 1, maxStack);
+                stacks[i] = stack;
+
+                float realizedVal = c.BaseMarketValue * stack;
+                float ratio = realizedVal / Math.Max(1f, budget);
+                double closeness = 1.0 / (1.0 + Math.Abs(Math.Log(Math.Max(0.1, ratio))) * 2.5);
+                weights[i] = Math.Max(1e-4, closeness);
+                totalWeight += weights[i];
+            }
+
+            int chosenIdx = pool.PracticalSupplies.Count - 1;
+            double roll = rng.NextDouble() * totalWeight;
+            double acc = 0;
+            for (int i = 0; i < weights.Length; i++)
+            {
+                acc += weights[i];
+                if (roll <= acc)
+                {
+                    chosenIdx = i;
+                    break;
+                }
+            }
+
+            var picked = pool.PracticalSupplies[chosenIdx];
             outcome.RewardDef = picked;
-            outcome.StackCount = stack;
+            outcome.StackCount = stacks[chosenIdx];
             outcome.ForcedQuality = ScrapItemQuality.None;
-            outcome.EstimatedMarketValue = picked.BaseMarketValue * stack;
+            outcome.EstimatedMarketValue = picked.BaseMarketValue * stacks[chosenIdx];
         }
 
         private static void ResolveRareReward(
@@ -228,21 +276,26 @@ namespace ScrapSlot.Core
         {
             if (pool.TacticalRares.Count == 0)
             {
-                ResolveSupplyReward(outcome, pool, targetEv * 2f, rng);
+                ResolveSupplyReward(outcome, pool, targetEv * 1.5f, rng);
                 return;
             }
 
-            // Target budget band around 2.1 * TargetEV
-            float targetValue = targetEv * 2.1f;
-            var picked = PickWeightedCandidate(pool.TacticalRares, targetValue, tagMultipliers, rng);
+            // Target post-quality value around RareTargetMultiplier * AvgRareQualityMult * TargetEV (~1.97 * TargetEV)
+            float targetEffectiveValue = targetEv * RareTargetMultiplier * AvgRareQualityMult;
+            var picked = PickWeightedCandidate(
+                pool.TacticalRares,
+                targetEffectiveValue,
+                c => c.HasQuality ? c.BaseMarketValue * AvgRareQualityMult : c.BaseMarketValue,
+                tagMultipliers,
+                rng);
+
             outcome.RewardDef = picked;
             outcome.StackCount = 1;
 
             if (picked.HasQuality)
             {
-                // Excellent (70%) or Masterwork (30%)
                 outcome.ForcedQuality = rng.NextDouble() < 0.70 ? ScrapItemQuality.Excellent : ScrapItemQuality.Masterwork;
-                float qualityMult = outcome.ForcedQuality == ScrapItemQuality.Masterwork ? 1.45f : 1.20f;
+                float qualityMult = outcome.ForcedQuality == ScrapItemQuality.Masterwork ? QualityMultMasterwork : QualityMultExcellent;
                 outcome.EstimatedMarketValue = picked.BaseMarketValue * qualityMult;
             }
             else
@@ -262,20 +315,27 @@ namespace ScrapSlot.Core
             var source = pool.PrismJackpots.Count > 0 ? pool.PrismJackpots : pool.TacticalRares;
             if (source.Count == 0)
             {
-                ResolveSupplyReward(outcome, pool, targetEv * 6f, rng);
+                ResolveSupplyReward(outcome, pool, targetEv * 4.0f, rng);
                 return;
             }
 
-            // Target budget band around 6.8 * TargetEV so overall EV stays cleanly in 40%-60% compression
-            float targetValue = targetEv * 6.8f;
-            var picked = PickWeightedCandidate(source, targetValue, tagMultipliers, rng);
+            // Target post-quality value around PrismTargetMultiplier * 1.65 * TargetEV (~7.26 * TargetEV)
+            // so even with Legendary 1.85x and 5%-10% pity steady-state, overall EV stays cleanly in 40%-60%.
+            float targetEffectiveValue = targetEv * PrismTargetMultiplier * 1.65f;
+            var picked = PickWeightedCandidate(
+                source,
+                targetEffectiveValue,
+                c => c.HasQuality ? c.BaseMarketValue * QualityMultLegendary : c.BaseMarketValue,
+                tagMultipliers,
+                rng);
+
             outcome.RewardDef = picked;
             outcome.StackCount = 1;
 
             if (picked.HasQuality)
             {
                 outcome.ForcedQuality = ScrapItemQuality.Legendary;
-                outcome.EstimatedMarketValue = picked.BaseMarketValue * 1.85f;
+                outcome.EstimatedMarketValue = picked.BaseMarketValue * QualityMultLegendary;
             }
             else
             {
@@ -284,9 +344,14 @@ namespace ScrapSlot.Core
             }
         }
 
+        /// <summary>
+        /// Weighted candidate selection without a high static floor (no 0.05 floor) so extreme-value
+        /// modded items cannot distort expected value.
+        /// </summary>
         private static RewardDefCandidate PickWeightedCandidate(
             List<RewardDefCandidate> candidates,
-            float targetValue,
+            float targetEffectiveValue,
+            Func<RewardDefCandidate, float> effectiveValueSelector,
             Dictionary<ScrapTagCategory, float> tagMultipliers,
             Random rng)
         {
@@ -297,11 +362,12 @@ namespace ScrapSlot.Core
             {
                 var c = candidates[i];
                 float tagMult = tagMultipliers != null && tagMultipliers.TryGetValue(c.TagCategory, out float m) ? m : 1f;
+                float effVal = Math.Max(1f, effectiveValueSelector(c));
 
-                // Soft closeness to targetValue keeps EV compression stable across arbitrary modpacks
-                float ratio = c.BaseMarketValue / Math.Max(1f, targetValue);
-                double closeness = 1.0 / (1.0 + Math.Abs(Math.Log(Math.Max(0.1, ratio))) * 1.5);
-                double w = Math.Max(0.05, closeness * tagMult);
+                double logDist = Math.Abs(Math.Log(effVal / Math.Max(1.0, targetEffectiveValue)));
+                // Sharp Gaussian-like decay around targetEffectiveValue with no 0.05 floor
+                double closeness = Math.Exp(-logDist * logDist * 2.2);
+                double w = Math.Max(1e-6, closeness * tagMult);
 
                 weights[i] = w;
                 totalWeight += w;

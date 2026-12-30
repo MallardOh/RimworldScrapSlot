@@ -8,7 +8,7 @@ namespace ScrapSlot
 {
     /// <summary>
     /// Fast, allocation-conscious RimWorld 1.7 adapter that converts live Things into ItemSafetySnapshots
-    /// for ItemSafetyEvaluator, with O(1) quest lookup caching for 10,000+ late-game maps.
+    /// for ItemSafetyEvaluator, with O(1) quest lookup caching and reusable Comp buffers for 10,000+ late-game maps.
     /// </summary>
     public static class RimWorldItemSnapshotBuilder
     {
@@ -18,12 +18,22 @@ namespace ScrapSlot
             public Zone_Stockpile DesignatedZone { get; }
             public HashSet<IntVec3> AdjacentHopperCells { get; }
             public HashSet<Thing> QuestReferencedThings { get; }
+            public bool ProtectHomeNormalStockpiles { get; }
+            /// <summary>
+            /// Reusable scratch buffer to avoid allocating a List&lt;string&gt; per item on 10,000+ scans.
+            /// </summary>
+            internal List<string> ReusableUnknownCompBuffer { get; } = new List<string>(4);
 
-            public ScanContext(Map map, Zone_Stockpile designatedZone, HashSet<IntVec3> adjacentHopperCells)
+            public ScanContext(
+                Map map,
+                Zone_Stockpile designatedZone,
+                HashSet<IntVec3> adjacentHopperCells,
+                bool protectHomeNormalStockpiles = true)
             {
                 Map = map;
                 DesignatedZone = designatedZone;
                 AdjacentHopperCells = adjacentHopperCells ?? new HashSet<IntVec3>();
+                ProtectHomeNormalStockpiles = protectHomeNormalStockpiles;
                 QuestReferencedThings = BuildQuestThingSet();
             }
 
@@ -46,6 +56,24 @@ namespace ScrapSlot
                         if (target.HasThing && target.Thing != null)
                             set.Add(target.Thing);
                     }
+
+                    // Also inspect each QuestPart's QuestLookTargets for indirect quest-part references.
+                    // Note: QuestPart subclasses storing private Thing fields without exposing QuestLookTargets
+                    // or thing.questTags cannot be generically introspected without Harmony/reflection.
+                    var parts = q.PartsListForReading;
+                    if (parts != null)
+                    {
+                        for (int p = 0; p < parts.Count; p++)
+                        {
+                            var part = parts[p];
+                            if (part == null) continue;
+                            foreach (var pTarget in part.QuestLookTargets)
+                            {
+                                if (pTarget.HasThing && pTarget.Thing != null)
+                                    set.Add(pTarget.Thing);
+                            }
+                        }
+                    }
                 }
                 return set;
             }
@@ -64,13 +92,17 @@ namespace ScrapSlot
             bool inDesignatedZone = ctx.DesignatedZone != null && ReferenceEquals(zoneAtCell, ctx.DesignatedZone);
             bool inAdjacentHopper = ctx.AdjacentHopperCells.Contains(pos);
 
-            bool inHomeImportantStockpile = false;
+            bool inHomeProtectedStockpile = false;
             if (map != null && pos.InBounds(map) && zoneAtCell is Zone_Stockpile sp && !ReferenceEquals(sp, ctx.DesignatedZone))
             {
                 bool inHome = map.areaManager?.Home?[pos] ?? false;
-                if (inHome && sp.settings != null && sp.settings.Priority >= StoragePriority.Preferred)
+                StoragePriority minProtected = ctx.ProtectHomeNormalStockpiles
+                    ? StoragePriority.Normal
+                    : StoragePriority.Preferred;
+
+                if (inHome && sp.settings != null && sp.settings.Priority >= minProtected)
                 {
-                    inHomeImportantStockpile = true;
+                    inHomeProtectedStockpile = true;
                 }
             }
 
@@ -120,20 +152,28 @@ namespace ScrapSlot
                 }
             }
 
-            // Comp inspection (Bonded, Unique, Unknown custom comps)
+            // Quality (read early so CompArt guard can inspect it)
+            ScrapItemQuality quality = ScrapItemQuality.None;
+            if (thing.TryGetQuality(out QualityCategory qc))
+            {
+                quality = (ScrapItemQuality)(int)qc;
+            }
+
+            // Comp inspection (Bonded, Unique, CompArt, CompUseEffect, Unknown custom comps)
+            // Uses ScanContext.ReusableUnknownCompBuffer to avoid per-item List allocations on benign vanilla items.
             bool isBonded = false;
             bool isUniqueOrNamed = false;
-            List<string> compNames = null;
+            bool hasUseEffect = false;
+            IReadOnlyList<string> unknownComps = Array.Empty<string>();
 
             if (thing is ThingWithComps twc && twc.AllComps != null && twc.AllComps.Count > 0)
             {
-                compNames = new List<string>(twc.AllComps.Count);
+                ctx.ReusableUnknownCompBuffer.Clear();
                 for (int i = 0; i < twc.AllComps.Count; i++)
                 {
                     var comp = twc.AllComps[i];
                     if (comp == null) continue;
                     string fullName = comp.GetType().FullName ?? comp.GetType().Name;
-                    compNames.Add(fullName);
 
                     if (comp is CompBladelinkWeapon bladelink)
                     {
@@ -144,32 +184,46 @@ namespace ScrapSlot
                     {
                         isBonded = true;
                     }
+                    else if (comp is CompArt art)
+                    {
+                        // Protect masterwork/legendary or titled art pieces from accidental absorption
+                        if (art.Active && (quality >= ScrapItemQuality.Masterwork || !string.IsNullOrEmpty(art.Title)))
+                            isUniqueOrNamed = true;
+                    }
+                    else if (comp is CompUseEffect)
+                    {
+                        // Protect single-use artifacts, skilltrainers, psytrainers, and serums
+                        hasUseEffect = true;
+                    }
                     else if (fullName.IndexOf("UniqueWeapon", StringComparison.OrdinalIgnoreCase) >= 0 ||
                              fullName.IndexOf("Relic", StringComparison.OrdinalIgnoreCase) >= 0)
                     {
                         isUniqueOrNamed = true;
                     }
+
+                    if (!ItemSafetyEvaluator.IsBenignCompTypeName(fullName))
+                    {
+                        ctx.ReusableUnknownCompBuffer.Add(fullName);
+                    }
+                }
+
+                if (ctx.ReusableUnknownCompBuffer.Count > 0)
+                {
+                    unknownComps = ctx.ReusableUnknownCompBuffer.ToArray();
                 }
             }
 
-            // Art-titled or Legendary/Relic/Generated-name items are treated as unique/named
+            // Generated-name or Relic items are treated as unique/named
             if (thing.TryGetComp<CompGeneratedNames>() != null)
                 isUniqueOrNamed = true;
 
             if (thing.IsRelic())
                 isUniqueOrNamed = true;
 
-            // Quality
-            ScrapItemQuality quality = ScrapItemQuality.None;
-            if (thing.TryGetQuality(out QualityCategory qc))
-            {
-                quality = (ScrapItemQuality)(int)qc;
-            }
-
             // Tainted apparel
             bool isTainted = thing is Apparel apparel && apparel.WornByCorpse;
 
-            // Quest check
+            // Quest check (tags + Quest/QuestPart LookTargets)
             bool isQuest = (thing.questTags != null && thing.questTags.Count > 0) ||
                            ctx.QuestReferencedThings.Contains(thing);
 
@@ -185,8 +239,8 @@ namespace ScrapSlot
             // Building / minified
             bool isBuildingOrMinified = thing is Building || thing is MinifiedThing || thing.def.building != null;
 
-            // Protected categories (food, medicine, raw resources, artifacts, archotech, drugs)
-            bool isProtectedCategory = IsProtectedThingDef(thing.def);
+            // Protected categories (food, medicine, raw resources, artifacts, archotech, drugs, CompUseEffect)
+            bool isProtectedCategory = hasUseEffect || IsProtectedThingDef(thing.def);
 
             // Hit points
             bool usesHp = thing.def.useHitPoints && thing.MaxHitPoints > 0;
@@ -207,11 +261,11 @@ namespace ScrapSlot
                 IsTraderItem = isTraderItem,
                 IsBuildingOrMinified = isBuildingOrMinified,
                 IsProtectedCategoryOrResource = isProtectedCategory,
-                CompTypeNames = compNames ?? (IReadOnlyList<string>)Array.Empty<string>(),
+                CompTypeNames = unknownComps,
                 IsForbidden = thing.IsForbidden(Faction.OfPlayer),
                 IsInDesignatedInputZone = inDesignatedZone,
                 IsInAdjacentInputHopper = inAdjacentHopper,
-                IsInHomeImportantStockpile = inHomeImportantStockpile,
+                IsInHomeImportantStockpile = inHomeProtectedStockpile,
                 IsInStorageBuilding = inStorageBuilding,
                 StorageContainerTypeName = storageTypeName,
                 IsTainted = isTainted,

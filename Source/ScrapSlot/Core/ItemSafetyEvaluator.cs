@@ -11,6 +11,7 @@ namespace ScrapSlot.Core
     {
         /// <summary>
         /// Known benign vanilla ThingComp type names that do not carry custom mod state.
+        /// CompUseEffect is intentionally NOT allowlisted so single-use artifacts/serums/trainers stay protected.
         /// Any Thing carrying a Comp NOT in this allowlist is conservatively excluded.
         /// </summary>
         private static readonly HashSet<string> BenignCompAllowlist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
@@ -28,8 +29,6 @@ namespace ScrapSlot.Core
             "RimWorld.CompRottable",
             "RimWorld.CompGeneratedNames",
             "RimWorld.CompBiocodable",
-            "RimWorld.CompUseEffect",
-            "RimWorld.CompCauseGameCondition",
             "Verse.CompHeatPusher",
             "RimWorld.CompInspectString",
             "RimWorld.CompQuality",
@@ -51,19 +50,21 @@ namespace ScrapSlot.Core
         };
 
         /// <summary>
-        /// Known storage mod container type substrings (Neat Storage, Adaptive Storage, LWM Deep Storage, etc.).
+        /// Specific storage container and storage-mod type tokens (Adaptive Storage, LWM Deep Storage, etc.)
+        /// without overly broad generic substrings.
         /// </summary>
         private static readonly string[] ProtectedStorageTypeTokens =
         {
             "Building_Storage",
-            "AdaptiveStorage",
-            "NeatStorage",
+            "AdaptiveStorage.",
+            "AdaptiveStorageFramework",
+            "CompDeepStorage",
+            "LWM.DeepStorage",
             "DeepStorage",
-            "LWM",
+            "ASF.",
             "CompStorage",
             "ThingClass_Storage",
-            "ASF.",
-            "Storage"
+            "StorageUnit"
         };
 
         /// <summary>
@@ -122,6 +123,26 @@ namespace ScrapSlot.Core
             return false;
         }
 
+        public static bool IsBenignCompTypeName(string compName)
+        {
+            if (string.IsNullOrWhiteSpace(compName))
+                return true;
+
+            if (BenignCompAllowlist.Contains(compName))
+                return true;
+
+            int lastDot = compName.LastIndexOf('.');
+            if (lastDot > 0)
+            {
+                string ns = compName.Substring(0, lastDot);
+                string shortName = compName.Substring(lastDot + 1);
+                if ((ns == "Verse" || ns == "RimWorld") && BenignCompAllowlist.Contains(shortName))
+                    return true;
+            }
+
+            return false;
+        }
+
         public static bool HasUnknownCustomComp(IReadOnlyList<string> compTypeNames)
         {
             if (compTypeNames == null || compTypeNames.Count == 0)
@@ -129,25 +150,8 @@ namespace ScrapSlot.Core
 
             for (int i = 0; i < compTypeNames.Count; i++)
             {
-                string compName = compTypeNames[i];
-                if (string.IsNullOrWhiteSpace(compName))
-                    continue;
-
-                if (BenignCompAllowlist.Contains(compName))
-                    continue;
-
-                // Also allow simple short name match if full namespace is Verse.* or RimWorld.*
-                int lastDot = compName.LastIndexOf('.');
-                if (lastDot > 0)
-                {
-                    string ns = compName.Substring(0, lastDot);
-                    string shortName = compName.Substring(lastDot + 1);
-                    if ((ns == "Verse" || ns == "RimWorld") && BenignCompAllowlist.Contains(shortName))
-                        continue;
-                }
-
-                // Unknown or third-party custom Comp -> protect item by default
-                return true;
+                if (!IsBenignCompTypeName(compTypeNames[i]))
+                    return true;
             }
 
             return false;
@@ -209,15 +213,15 @@ namespace ScrapSlot.Core
             if (config.DesignatedZoneOnly && !inExplicitInput)
                 return SafetyRejectReason.Protected_OutsideDesignatedZone;
 
-            // Even in radius mode, NEVER touch items inside Neat Storage / Adaptive Storage / Building_Storage
-            // unless it is explicitly the adjacent input hopper.
+            // Even in radius mode, NEVER touch items inside Adaptive Storage / Deep Storage / Building_Storage
+            // unless it is explicitly an adjacent input hopper.
             if (!item.IsInAdjacentInputHopper)
             {
                 if (item.IsInStorageBuilding || IsProtectedStorageContainerType(item.StorageContainerTypeName))
                     return SafetyRejectReason.Protected_StorageBuildingOrMod;
             }
 
-            // Never touch Home Area high-priority / important stockpiles in radius mode
+            // Never touch protected Home Area stockpiles in radius mode
             // unless the user explicitly designated that exact zone as the input zone.
             if (!inExplicitInput && item.IsInHomeImportantStockpile)
                 return SafetyRejectReason.Protected_HomeImportantStockpile;
@@ -286,6 +290,15 @@ namespace ScrapSlot.Core
 
             report.SpinChargeDelta = report.TotalMarketValue / valuePerSpin;
             return report;
+        }
+
+        /// <summary>
+        /// Re-validates fresh snapshots at Dry-Run confirmation time so items that became Forbidden,
+        /// moved out of the input zone, received a quest tag, or changed stack size are accurately handled.
+        /// </summary>
+        public static AbsorptionDryRunReport RevalidateConfirmedBatch(IEnumerable<ItemSafetySnapshot> freshSnapshots, ScrapSlotConfig config)
+        {
+            return EvaluateBatch(freshSnapshots, config);
         }
     }
 }

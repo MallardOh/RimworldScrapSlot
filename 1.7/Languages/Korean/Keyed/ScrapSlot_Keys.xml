@@ -20,7 +20,13 @@
   <ScrapSlot_Inspect_Zone>지정 투입 존: {0}</ScrapSlot_Inspect_Zone>
   <ScrapSlot_Inspect_ZoneNone>없음 (투입 존 지정 필요)</ScrapSlot_Inspect_ZoneNone>
   <ScrapSlot_Inspect_UndoPending>되돌리기 버퍼: {0}배치 / {1}개 보관 중 (만료 {2}초 전)</ScrapSlot_Inspect_UndoPending>
+  <ScrapSlot_Inspect_UndoPendingUntilSpin>되돌리기 버퍼: {0}배치 / {1}개 보관 중 (다음 스핀 전까지 유지)</ScrapSlot_Inspect_UndoPendingUntilSpin>
   <ScrapSlot_Inspect_TagBias>투입 태그 비율: 무기 {0}% / 방어구 {1}% / 기계·부품 {2}% / 기타 {3}%</ScrapSlot_Inspect_TagBias>
+
+  <!-- 되돌리기 및 스핀 안전 알림 -->
+  <ScrapSlot_Undo_DropFailedRetry>되돌리기 버퍼 아이템 {0}개를 바닥에 놓지 못했습니다. 기계 주변 공간을 확보한 뒤 다시 되돌리기를 눌러주세요.</ScrapSlot_Undo_DropFailedRetry>
+  <ScrapSlot_Undo_DeSpawnDroppedWarning>기계 제거 중 되돌리기 버퍼 아이템 {0}개를 바닥에 드랍할 수 없어 확정 폐기되었습니다.</ScrapSlot_Undo_DeSpawnDroppedWarning>
+  <ScrapSlot_Spin_MapMissingRefund>슬롯 보상을 맵에 드랍할 수 없어 1회 스핀 게이지를 환불했습니다.</ScrapSlot_Spin_MapMissingRefund>
 
   <!-- Dry-Run 미리보기 -->
   <ScrapSlot_DryRun_Title>고물 일괄 흡수 확인 (Dry-Run 미리보기)</ScrapSlot_DryRun_Title>
@@ -50,7 +56,9 @@
   <ScrapSlot_Setting_PityGain>꽝 1회당 천장 증가량 (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
   <ScrapSlot_Setting_Radius>기본 흡수 반경 (칸): {0}</ScrapSlot_Setting_Radius>
   <ScrapSlot_Setting_DesignatedOnly>지정된 고물 투입 존만 흡수 (기본 권장)</ScrapSlot_Setting_DesignatedOnly>
+  <ScrapSlot_Setting_ProtectHomeNormal>반경 모드에서 홈 구역 보통(Normal) 이상 저장 구역 보호</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>기본 고물 필터 사용 (오염됨 OR 내구도 60% 이하 &amp; 하급~평범)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Dry-Run 미리보기 생략 (즉시 흡수 - 기본값 OFF)</ScrapSlot_Setting_InstantAbsorb>
   <ScrapSlot_Setting_UndoSeconds>되돌리기 격리 버퍼 유지 시간 (초): {0}초</ScrapSlot_Setting_UndoSeconds>
+  <ScrapSlot_Setting_UndoUntilNextSpin>되돌리기 격리 버퍼 유지 시간: 다음 스핀 전까지 유지</ScrapSlot_Setting_UndoUntilNextSpin>
 </LanguageData>

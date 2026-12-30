@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using RimWorld;
 using ScrapSlot.Core;
 using UnityEngine;
 using Verse;
@@ -9,13 +10,16 @@ namespace ScrapSlot
     /// <summary>
     /// 3x1 single horizontal reel UI supporting 1x spin, 10x fast-skip (pausing only on TacticalRare / PrismJackpot),
     /// sequential left->center->right stops (0.25-0.40s), and Near-Miss ease-out deceleration + border glow + rising pitch.
+    /// Rewards are settled deterministically via SpinSettlementController on spin commit AND flushed on PostClose()
+    /// so closing the window mid-animation or pressing ESC can never evaporate rewards.
     /// </summary>
     public sealed class Dialog_ScrapSlotMachine : Window
     {
         private readonly Building_ScrapSlot _machine;
         private readonly System.Random _rng = new System.Random();
+        private readonly SpinSettlementController _settlement = new SpinSettlementController();
+        private readonly Dictionary<SpinOutcome, Thing> _spawnedByOutcome = new Dictionary<SpinOutcome, Thing>();
 
-        private readonly Queue<SpinOutcome> _pendingAnimations = new Queue<SpinOutcome>();
         private SpinOutcome _activeOutcome;
         private bool _isAnimating;
         private float _animElapsed;
@@ -52,15 +56,26 @@ namespace ScrapSlot
             _iconPrism = ContentFinder<Texture2D>.Get("UI/ScrapSlot/Icon_Prism", false) ?? BaseContent.BadTex;
         }
 
+        public override void PostClose()
+        {
+            base.PostClose();
+            // Belt-and-suspenders: guarantee any unsettled active or queued outcomes are settled on ESC / Close
+            _settlement.FlushAllUnsettled(SettleOutcomeReward);
+            _isAnimating = false;
+            _activeOutcome = null;
+        }
+
         public override void WindowUpdate()
         {
             base.WindowUpdate();
 
             if (!_isAnimating)
             {
-                if (_pendingAnimations.Count > 0)
+                if (_settlement.PendingCount > 0)
                 {
-                    StartAnimation(_pendingAnimations.Dequeue());
+                    var next = _settlement.DequeueNextForAnimation();
+                    if (next != null)
+                        StartAnimation(next);
                 }
                 return;
             }
@@ -112,7 +127,9 @@ namespace ScrapSlot
                 _displayedSymbols[2] = _activeOutcome.Reels[2];
                 _stoppedReels = 3;
                 _isAnimating = false;
-                CompleteOutcome(_activeOutcome);
+                var finished = _activeOutcome;
+                _settlement.CompleteActive(SettleOutcomeReward);
+                PresentOutcomeFeedback(finished);
             }
         }
 
@@ -130,15 +147,61 @@ namespace ScrapSlot
             _statusLine = string.Empty;
         }
 
-        private void CompleteOutcome(SpinOutcome outcome)
+        /// <summary>
+        /// Spawns the resolved reward safely with map-fallback and refund protection if no map exists.
+        /// Invoked at most once per SpinOutcome via SpinSettlementController.
+        /// </summary>
+        private void SettleOutcomeReward(SpinOutcome outcome)
         {
-            Thing spawned = null;
-            if (outcome.RewardDef != null && _machine.Map != null)
+            if (outcome == null || outcome.RewardDef == null)
+                return;
+
+            Map targetMap = (_machine != null && !_machine.Destroyed && _machine.Map != null)
+                ? _machine.Map
+                : (Find.CurrentMap ?? Find.AnyPlayerHomeMap);
+
+            if (targetMap == null)
             {
-                IntVec3 dropCell = _machine.InteractionCell.IsValid ? _machine.InteractionCell : _machine.Position;
-                spawned = RimWorldDefPoolBuilder.SpawnOutcomeReward(outcome, _machine.Map, dropCell);
+                Log.Error($"[ScrapSlot] Cannot spawn reward '{outcome.RewardDef.DefName}' because machine map and fallback maps are null. Refunding 1 spin.");
+                if (_machine != null)
+                    _machine.Tracker.SpinCharge += 1f;
+                Messages.Message("ScrapSlot_Spin_MapMissingRefund".Translate(), MessageTypeDefOf.RejectInput, false);
+                return;
             }
 
+            IntVec3 dropCell;
+            if (_machine != null && !_machine.Destroyed && _machine.Map == targetMap)
+            {
+                dropCell = _machine.InteractionCell.IsValid && _machine.InteractionCell.InBounds(targetMap)
+                    ? _machine.InteractionCell
+                    : _machine.Position;
+            }
+            else
+            {
+                dropCell = targetMap.Center;
+                Log.Warning($"[ScrapSlot] Machine was destroyed or despawned before reward '{outcome.RewardDef.DefName}' settled; dropping at fallback map center {dropCell}.");
+            }
+
+            Thing spawned = RimWorldDefPoolBuilder.SpawnOutcomeReward(outcome, targetMap, dropCell);
+            if (spawned != null)
+            {
+                _spawnedByOutcome[outcome] = spawned;
+            }
+            else
+            {
+                Log.Warning($"[ScrapSlot] Failed to place reward '{outcome.RewardDef.DefName}' on map; refunding 1 spin.");
+                if (_machine != null)
+                    _machine.Tracker.SpinCharge += 1f;
+                Messages.Message("ScrapSlot_Spin_MapMissingRefund".Translate(), MessageTypeDefOf.RejectInput, false);
+            }
+        }
+
+        private void PresentOutcomeFeedback(SpinOutcome outcome)
+        {
+            if (outcome == null)
+                return;
+
+            _spawnedByOutcome.TryGetValue(outcome, out Thing spawned);
             ScrapSlotVfx.TriggerWorldFeedback(_machine, outcome, spawned);
 
             string tierText = outcome.Tier switch
@@ -251,7 +314,7 @@ namespace ScrapSlot
             float btnY = inRect.yMax - 42f;
             float btnW = (inRect.width - 24f) / 3f;
 
-            bool canSpin = !_isAnimating && _pendingAnimations.Count == 0 && tracker.AvailableSpins >= 1 && _machine.IsPowered;
+            bool canSpin = !_isAnimating && _settlement.PendingCount == 0 && tracker.AvailableSpins >= 1 && _machine.IsPowered;
 
             if (Widgets.ButtonText(new Rect(inRect.x, btnY, btnW, 36f), "ScrapSlot_UI_Spin1".Translate(), active: canSpin))
             {
@@ -291,7 +354,6 @@ namespace ScrapSlot
             if (symbol == ReelSymbolKind.Scrap) return _iconScrap;
             if (symbol == ReelSymbolKind.Prism) return _iconPrism;
 
-            // Reuse active reward ThingDef.uiIcon when settled on a win, otherwise fallback to vanilla/custom icons
             if (!_isAnimating && _activeOutcome?.RewardDef != null)
             {
                 var def = RimWorldDefPoolBuilder.ResolveThingDef(_activeOutcome.RewardDef.DefName);
@@ -318,7 +380,11 @@ namespace ScrapSlot
             if (outcome != null)
             {
                 _batchSummaryLine = string.Empty;
-                StartAnimation(outcome);
+                // Settle reward immediately at spin-commit time; animation only delays visual reveal.
+                _settlement.EnqueueForPresentation(outcome, SettleOutcomeReward);
+                var next = _settlement.DequeueNextForAnimation();
+                if (next != null)
+                    StartAnimation(next);
             }
         }
 
@@ -332,15 +398,13 @@ namespace ScrapSlot
             if (batch.SpinsExecuted == 0)
                 return;
 
-            // Immediately drop PracticalSupply rewards without playing reel animation;
-            // enqueue ONLY TacticalRare and PrismJackpot highlights for reel playback.
-            IntVec3 dropCell = _machine.InteractionCell.IsValid ? _machine.InteractionCell : _machine.Position;
+            // Settle ALL outcomes immediately at commit time (zero evaporation if window closes mid-queue)
             for (int i = 0; i < batch.AllOutcomes.Count; i++)
             {
                 var o = batch.AllOutcomes[i];
-                if (o.Tier == SlotRewardTier.PracticalSupply && o.RewardDef != null && _machine.Map != null)
+                if (o.Tier == SlotRewardTier.PracticalSupply)
                 {
-                    RimWorldDefPoolBuilder.SpawnOutcomeReward(o, _machine.Map, dropCell);
+                    SettleOutcomeReward(o);
                 }
             }
 
@@ -349,9 +413,13 @@ namespace ScrapSlot
             if (batch.HighlightOutcomes.Count > 0)
             {
                 for (int i = 0; i < batch.HighlightOutcomes.Count; i++)
-                    _pendingAnimations.Enqueue(batch.HighlightOutcomes[i]);
+                {
+                    _settlement.EnqueueForPresentation(batch.HighlightOutcomes[i], SettleOutcomeReward);
+                }
 
-                StartAnimation(_pendingAnimations.Dequeue());
+                var next = _settlement.DequeueNextForAnimation();
+                if (next != null)
+                    StartAnimation(next);
             }
             else
             {

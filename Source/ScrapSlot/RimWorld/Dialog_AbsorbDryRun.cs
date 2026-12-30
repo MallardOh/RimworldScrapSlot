@@ -8,9 +8,12 @@ namespace ScrapSlot
     /// <summary>
     /// Layer 1 Safety: Dry-Run preview confirmation dialog shown before any bulk absorption.
     /// Canceling leaves all world items and machine gauges completely untouched.
+    /// Uses viewport-based virtualized list rendering to remain smooth on 10,000+ item scans.
     /// </summary>
     public sealed class Dialog_AbsorbDryRun : Window
     {
+        private const float RowHeight = 24f;
+
         private readonly Building_ScrapSlot _machine;
         private readonly AbsorptionDryRunReport _report;
         private readonly Dictionary<string, Thing> _idToThing;
@@ -62,19 +65,28 @@ namespace ScrapSlot
             GUI.color = Color.white;
             y += 28f;
 
-            // Scrollable preview of eligible items
+            // Virtualized scrollable preview of eligible items (only draws visible rows in viewport)
             Rect listOuter = new Rect(inRect.x, y, inRect.width, inRect.height - (y - inRect.y) - 48f);
             Widgets.DrawBoxSolid(listOuter, new Color(0.12f, 0.12f, 0.14f, 0.85f));
-            Rect viewRect = new Rect(0f, 0f, listOuter.width - 20f, Mathf.Max(listOuter.height, _report.EligibleItems.Count * 24f + 8f));
-            Widgets.BeginScrollView(listOuter.ContractedBy(4f), ref _scrollPos, viewRect);
 
-            float rowY = 0f;
-            for (int i = 0; i < _report.EligibleItems.Count; i++)
+            Rect scrollOut = listOuter.ContractedBy(4f);
+            int totalCount = _report.EligibleItems.Count;
+            Rect viewRect = new Rect(0f, 0f, scrollOut.width - 16f, Mathf.Max(scrollOut.height, totalCount * RowHeight + 8f));
+
+            Widgets.BeginScrollView(scrollOut, ref _scrollPos, viewRect);
+
+            if (totalCount > 0)
             {
-                var item = _report.EligibleItems[i];
-                string line = $"- {item.Label} (x{item.StackCount}, {Mathf.RoundToInt(item.TotalMarketValue)} silver, {item.TagCategory})";
-                Widgets.Label(new Rect(4f, rowY, viewRect.width - 8f, 22f), line);
-                rowY += 24f;
+                int firstVisible = Mathf.Clamp(Mathf.FloorToInt(_scrollPos.y / RowHeight) - 1, 0, totalCount - 1);
+                int lastVisible = Mathf.Clamp(Mathf.CeilToInt((_scrollPos.y + scrollOut.height) / RowHeight) + 1, 0, totalCount - 1);
+
+                for (int i = firstVisible; i <= lastVisible; i++)
+                {
+                    var item = _report.EligibleItems[i];
+                    float rowY = i * RowHeight;
+                    string line = $"- {item.Label} (x{item.StackCount}, {Mathf.RoundToInt(item.TotalMarketValue)} silver, {item.TagCategory})";
+                    Widgets.Label(new Rect(4f, rowY, viewRect.width - 8f, 22f), line);
+                }
             }
 
             Widgets.EndScrollView();

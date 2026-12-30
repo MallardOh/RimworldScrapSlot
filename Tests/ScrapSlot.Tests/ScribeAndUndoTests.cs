@@ -38,7 +38,6 @@ namespace ScrapSlot.Tests
         [Fact]
         public void ScribeRoundtrip_PreservesGaugesTagCountersAndUndoBuffer_WithoutDuplicationOrEvaporation()
         {
-            // World map owns items before absorption
             var mapThings = new Dictionary<string, SimulatedWorldThing>
             {
                 ["T1"] = new SimulatedWorldThing { ThingId = "T1", DefName = "Apparel_Parka", MarketValue = 250f },
@@ -49,7 +48,6 @@ namespace ScrapSlot.Tests
             var tracker = new SpinGaugeAndTagTracker();
             var undoBuffer = new UndoBufferManager<SimulatedWorldThing>();
 
-            // Simulate Batch 1 absorption (DeSpawn from map -> move into Undo quarantine)
             var batch1Items = new List<SimulatedWorldThing> { mapThings["T1"], mapThings["T2"] };
             mapThings.Remove("T1");
             mapThings.Remove("T2");
@@ -57,16 +55,14 @@ namespace ScrapSlot.Tests
             tagDelta1.Add(ScrapTagCategory.Apparel, 250f);
             tagDelta1.Add(ScrapTagCategory.Weapon, 250f);
 
-            undoBuffer.EnqueueBatch(batch1Items, spinChargeDelta: 1.0f, tagDelta1, currentTick: 1000, timeoutSeconds: 10, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
+            undoBuffer.EnqueueBatch(batch1Items, spinChargeDelta: 1.0f, tagDelta1, currentTick: 1000, timeoutSeconds: 30, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
             tracker.AddAbsorption(1.0f, tagDelta1);
             tracker.AddPity(0.225f);
             tracker.TotalSpinsExecuted = 7;
 
-            // Invariant before save: T1 & T2 are NOT on map, exist strictly once in Undo buffer; T3 is on map
             Assert.Single(mapThings);
             Assert.Equal(2, undoBuffer.TotalQuarantinedItemCount);
 
-            // --- Serialize to XML (simulating Scribe LookMode.Deep single-owner save) ---
             var payload = new ScribeSavePayload
             {
                 SpinCharge = tracker.SpinCharge,
@@ -89,7 +85,6 @@ namespace ScrapSlot.Tests
                 xml = sw.ToString();
             }
 
-            // --- Deserialize into fresh instances (simulating game reload) ---
             ScribeSavePayload loaded;
             using (var sr = new StringReader(xml))
             {
@@ -110,7 +105,6 @@ namespace ScrapSlot.Tests
             var loadedUndo = new UndoBufferManager<SimulatedWorldThing>();
             loadedUndo.RestoreFromScribe(loaded.UndoBatches, loaded.NextBatchId);
 
-            // Verify all Scribe fields survived losslessly
             Assert.Equal(1.0f, loadedTracker.SpinCharge, 3);
             Assert.Equal(0.225f, loadedTracker.PityGauge, 3);
             Assert.Equal(7, loadedTracker.TotalSpinsExecuted);
@@ -119,7 +113,6 @@ namespace ScrapSlot.Tests
             Assert.Equal(1, loadedUndo.BatchCount);
             Assert.Equal(2, loadedUndo.TotalQuarantinedItemCount);
 
-            // Verify Undo after reload restores exact items without duplication
             var restoredIds = new HashSet<string>();
             var undoneBatch = loadedUndo.UndoLatest(item =>
             {
@@ -130,7 +123,7 @@ namespace ScrapSlot.Tests
 
             loadedTracker.RevertAbsorption(undoneBatch.SpinChargeDelta, undoneBatch.TagDelta);
 
-            Assert.Equal(3, mapThings.Count); // T1, T2, T3 — zero duplication, zero evaporation
+            Assert.Equal(3, mapThings.Count);
             Assert.Equal(0f, loadedTracker.SpinCharge, 3);
             Assert.Equal(0f, loadedTracker.WeaponTagWeight, 2);
             Assert.Equal(0f, loadedTracker.ApparelTagWeight, 2);
@@ -145,18 +138,18 @@ namespace ScrapSlot.Tests
             var t2 = new SimulatedWorldThing { ThingId = "A2" };
             var t3 = new SimulatedWorldThing { ThingId = "A3" };
 
-            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t1 }, 0.5f, new TagDelta(), currentTick: 0, timeoutSeconds: 5, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
-            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t2 }, 0.5f, new TagDelta(), currentTick: 120, timeoutSeconds: 10, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
+            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t1 }, 0.5f, new TagDelta(), currentTick: 0, timeoutSeconds: 10, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
+            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t2 }, 0.5f, new TagDelta(), currentTick: 120, timeoutSeconds: 0, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
 
-            // Batch 1 expires at tick 300 (5s * 60 ticks)
-            int expired = undoBuffer.TickExpire(300, t => { t.IsDestroyed = true; t.DestroyCallCount++; });
+            // Batch 1 expires at tick 600 (10s * 60 ticks); Batch 2 has timeoutSeconds=0 (until next spin) so it MUST NOT expire
+            int expired = undoBuffer.TickExpire(60000, t => { t.IsDestroyed = true; t.DestroyCallCount++; });
             Assert.Equal(1, expired);
             Assert.True(t1.IsDestroyed);
             Assert.Equal(1, t1.DestroyCallCount);
             Assert.False(t2.IsDestroyed);
+            Assert.Equal(-1, undoBuffer.GetRemainingSecondsForLatest(60000));
 
-            // Enqueue Batch 3 then flush all before spin
-            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t3 }, 0.5f, new TagDelta(), currentTick: 350, timeoutSeconds: 10, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
+            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t3 }, 0.5f, new TagDelta(), currentTick: 60050, timeoutSeconds: 30, maxBatches: 2, onFinalizeDestroy: t => { t.IsDestroyed = true; t.DestroyCallCount++; });
             int flushed = undoBuffer.FlushAllForSpin(t => { t.IsDestroyed = true; t.DestroyCallCount++; });
 
             Assert.Equal(2, flushed);
@@ -164,6 +157,59 @@ namespace ScrapSlot.Tests
             Assert.Equal(1, t1.DestroyCallCount);
             Assert.Equal(1, t2.DestroyCallCount);
             Assert.Equal(1, t3.DestroyCallCount);
+        }
+
+        /// <summary>
+        /// Verification (e): When TryPlaceThing fails during Undo, the batch and spin charge are preserved
+        /// so the player can clear space and retry without losing items or charge.
+        /// </summary>
+        [Fact]
+        public void UndoDropFailure_PreservesBatchAndCharge_AndAllowsRetry()
+        {
+            var tracker = new SpinGaugeAndTagTracker();
+            var undoBuffer = new UndoBufferManager<SimulatedWorldThing>();
+
+            var t1 = new SimulatedWorldThing { ThingId = "U1", MarketValue = 250f };
+            var t2 = new SimulatedWorldThing { ThingId = "U2", MarketValue = 250f };
+            var tags = new TagDelta { WeaponValue = 500f };
+
+            undoBuffer.EnqueueBatch(new List<SimulatedWorldThing> { t1, t2 }, spinChargeDelta: 1.0f, tags, currentTick: 0, timeoutSeconds: 30, maxBatches: 2, onFinalizeDestroy: t => t.IsDestroyed = true);
+            tracker.AddAbsorption(1.0f, tags);
+
+            // Attempt 1: Complete placement failure (map cells blocked)
+            var failRes = undoBuffer.TryUndoLatest(_ => false);
+            if (failRes.ChargeToRevert > 0f)
+                tracker.RevertAbsorption(failRes.ChargeToRevert, failRes.TagDeltaToRevert);
+
+            Assert.False(failRes.BatchFullyRestored);
+            Assert.Equal(0, failRes.RestoredCount);
+            Assert.Equal(2, failRes.FailedCount);
+            Assert.Equal(0f, failRes.ChargeToRevert, 4);
+            Assert.Equal(1, undoBuffer.BatchCount);
+            Assert.Equal(2, undoBuffer.TotalQuarantinedItemCount);
+            Assert.Equal(1.0f, tracker.SpinCharge, 3); // Charge preserved!
+
+            // Attempt 2: Partial placement (U1 succeeds, U2 fails)
+            var partialRes = undoBuffer.TryUndoLatest(item => item.ThingId == "U1");
+            tracker.RevertAbsorption(partialRes.ChargeToRevert, partialRes.TagDeltaToRevert);
+
+            Assert.False(partialRes.BatchFullyRestored);
+            Assert.Equal(1, partialRes.RestoredCount);
+            Assert.Equal(1, partialRes.FailedCount);
+            Assert.Equal(0.5f, partialRes.ChargeToRevert, 3);
+            Assert.Equal(1, undoBuffer.BatchCount);
+            Assert.Equal(1, undoBuffer.TotalQuarantinedItemCount);
+            Assert.Equal(0.5f, tracker.SpinCharge, 3);
+
+            // Attempt 3: Space cleared -> remaining U2 succeeds
+            var retryRes = undoBuffer.TryUndoLatest(_ => true);
+            tracker.RevertAbsorption(retryRes.ChargeToRevert, retryRes.TagDeltaToRevert);
+
+            Assert.True(retryRes.BatchFullyRestored);
+            Assert.Equal(1, retryRes.RestoredCount);
+            Assert.Equal(0, retryRes.FailedCount);
+            Assert.False(undoBuffer.HasPendingUndo);
+            Assert.Equal(0f, tracker.SpinCharge, 3);
         }
     }
 }

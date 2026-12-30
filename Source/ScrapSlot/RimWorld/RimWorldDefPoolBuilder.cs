@@ -32,7 +32,13 @@ namespace ScrapSlot
 
                 _defLookup[def.defName] = def;
 
-                bool isQuestOrDebug = def.tradeability == Tradeability.None && !def.isTechHediff && !def.IsWeapon && !def.IsApparel;
+                // RimWorld 1.7 debug/non-spawnable Def filtering:
+                // Uses generateAllowChance, isUnfinishedThing, destroyOnDrop, and thingSetMakerTags.
+                // Note: ThingDef.menuHidden is not present in RimWorld 1.7.5041 ref assemblies.
+                bool hasDebugTag = def.thingSetMakerTags != null && def.thingSetMakerTags.Contains("Debug");
+                bool isNonSpawnable = def.generateAllowChance <= 0f || def.isUnfinishedThing || def.destroyOnDrop;
+                bool isQuestOrDebug = hasDebugTag || isNonSpawnable ||
+                                      (def.tradeability == Tradeability.None && !def.isTechHediff && !def.IsWeapon && !def.IsApparel);
                 bool isBuildingOrCorpse = def.building != null || def.IsCorpse || def.race != null || def.IsBlueprint || def.IsFrame;
 
                 bool isCompactSupply =
@@ -55,14 +61,26 @@ namespace ScrapSlot
                     def.thingCategories != null && def.thingCategories.Exists(c => c.defName == "Artifacts");
 
                 bool isBionicOrImplant = def.isTechHediff && !isArchotechOrSerum;
-
                 bool isRelicDef = def.defName.IndexOf("Relic", StringComparison.OrdinalIgnoreCase) >= 0;
+
+                // Account for DefaultStuffFor market value variance on stuff-made gear so EV matches actual spawned items
+                float effectiveBaseMarketValue = def.BaseMarketValue;
+                if (def.MadeFromStuff)
+                {
+                    var defaultStuff = GenStuff.DefaultStuffFor(def);
+                    if (defaultStuff != null)
+                    {
+                        float stuffAdjusted = def.GetStatValueAbstract(StatDefOf.MarketValue, defaultStuff);
+                        if (stuffAdjusted > 0f)
+                            effectiveBaseMarketValue = stuffAdjusted;
+                    }
+                }
 
                 candidates.Add(new RewardDefCandidate
                 {
                     DefName = def.defName,
                     Label = def.label ?? def.defName,
-                    BaseMarketValue = def.BaseMarketValue,
+                    BaseMarketValue = effectiveBaseMarketValue,
                     StackLimit = Math.Max(1, def.stackLimit),
                     TagCategory = RimWorldItemSnapshotBuilder.ClassifyTagCategory(def),
                     HasQuality = def.HasComp(typeof(CompQuality)),
@@ -72,7 +90,7 @@ namespace ScrapSlot
                     IsBionicOrImplant = isBionicOrImplant,
                     IsArchotechOrSerum = isArchotechOrSerum,
                     IsSingleUseArtifact = isSingleUseArtifact,
-                    IsQuestOnlyOrDebug = isQuestOrDebug || def.destroyOnDrop,
+                    IsQuestOnlyOrDebug = isQuestOrDebug,
                     IsUnstableOrBlacklisted = isRelicDef || def.IsCorpse || def.IsEgg,
                     IsBuildingOrCorpseOrPawn = isBuildingOrCorpse,
                     IsTradeable = def.tradeability != Tradeability.None
@@ -96,12 +114,21 @@ namespace ScrapSlot
 
         public static Thing SpawnOutcomeReward(SpinOutcome outcome, Map map, IntVec3 dropCell)
         {
-            if (outcome == null || outcome.RewardDef == null || map == null)
+            if (outcome == null || outcome.RewardDef == null)
                 return null;
+
+            if (map == null)
+            {
+                Log.Warning($"[ScrapSlot] SpawnOutcomeReward failed: target map was null for {outcome.RewardDef.DefName}.");
+                return null;
+            }
 
             var def = ResolveThingDef(outcome.RewardDef.DefName);
             if (def == null)
+            {
+                Log.Warning($"[ScrapSlot] SpawnOutcomeReward failed: could not resolve ThingDef '{outcome.RewardDef.DefName}'.");
                 return null;
+            }
 
             ThingDef stuff = def.MadeFromStuff ? GenStuff.DefaultStuffFor(def) : null;
             Thing spawned = ThingMaker.MakeThing(def, stuff);
@@ -119,11 +146,20 @@ namespace ScrapSlot
                 }
             }
 
-            if (GenPlace.TryPlaceThing(spawned, dropCell, map, ThingPlaceMode.Near))
+            IntVec3 safeCell = dropCell.IsValid && dropCell.InBounds(map) ? dropCell : map.Center;
+            if (GenPlace.TryPlaceThing(spawned, safeCell, map, ThingPlaceMode.Near))
             {
                 return spawned;
             }
 
+            // Fallback: find any nearby standable cell
+            if (CellFinder.TryFindRandomCellNear(safeCell, map, 8, c => c.Standable(map) && !c.Fogged(map), out IntVec3 fallbackCell) &&
+                GenPlace.TryPlaceThing(spawned, fallbackCell, map, ThingPlaceMode.Near))
+            {
+                return spawned;
+            }
+
+            Log.Warning($"[ScrapSlot] Could not place reward {spawned.LabelCap} near {safeCell}; destroying unplaceable reward.");
             spawned.Destroy(DestroyMode.Vanish);
             return null;
         }

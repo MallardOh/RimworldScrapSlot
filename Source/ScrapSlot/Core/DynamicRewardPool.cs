@@ -28,6 +28,12 @@ namespace ScrapSlot.Core
 
     public sealed class DynamicRewardPool
     {
+        /// <summary>
+        /// Upper base market value cap for Prism Jackpot candidates to prevent ultra-expensive
+        /// modded weapons/items from breaking the 40-60% EV compression envelope.
+        /// </summary>
+        public const float MaxPrismBaseMarketValue = 4000f;
+
         public List<RewardDefCandidate> PracticalSupplies { get; } = new List<RewardDefCandidate>();
         public List<RewardDefCandidate> TacticalRares { get; } = new List<RewardDefCandidate>();
         public List<RewardDefCandidate> PrismJackpots { get; } = new List<RewardDefCandidate>();
@@ -35,10 +41,16 @@ namespace ScrapSlot.Core
         public int TotalCandidatesScanned { get; private set; }
         public int ExcludedCandidates { get; private set; }
 
+        /// <summary>
+        /// Specific debug/non-item tokens. Avoids bare "Test" substring to prevent false positives
+        /// on legitimate modded defs (e.g., "Testament", "Protester").
+        /// </summary>
         private static readonly string[] BlacklistedDefTokens =
         {
             "Debug",
-            "Test",
+            "TestItem",
+            "TestWeapon",
+            "TestApparel",
             "Quest",
             "Unfinished",
             "Minified",
@@ -58,6 +70,15 @@ namespace ScrapSlot.Core
             if (string.IsNullOrWhiteSpace(defName))
                 return true;
 
+            // Exact token match on underscore-separated segments catches "Test", "Test_DummyGun", "Gun_Test"
+            // without falsely excluding legitimate words like "MeleeWeapon_TestamentBlade" or "Protester".
+            string[] segments = defName.Split('_');
+            for (int s = 0; s < segments.Length; s++)
+            {
+                if (string.Equals(segments[s], "Test", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+
             for (int i = 0; i < BlacklistedDefTokens.Length; i++)
             {
                 if (defName.IndexOf(BlacklistedDefTokens[i], StringComparison.OrdinalIgnoreCase) >= 0)
@@ -70,11 +91,13 @@ namespace ScrapSlot.Core
         /// Dynamically scans all loaded vanilla + modded ThingDefs and classifies them into
         /// PracticalSupply, TacticalRare, and PrismJackpot pools without hardcoded mod lists.
         /// </summary>
-        public static DynamicRewardPool BuildFromCandidates(IEnumerable<RewardDefCandidate> candidates)
+        public static DynamicRewardPool BuildFromCandidates(IEnumerable<RewardDefCandidate> candidates, float maxPrismMarketValue = MaxPrismBaseMarketValue)
         {
             var pool = new DynamicRewardPool();
             if (candidates == null)
                 return pool;
+
+            float prismCap = Math.Max(1000f, maxPrismMarketValue);
 
             foreach (var c in candidates)
             {
@@ -104,9 +127,10 @@ namespace ScrapSlot.Core
                     pool.TacticalRares.Add(c);
                 }
 
-                // Tier 3: Prism Jackpot (archotech/serums, or top-tier weapons/apparel/mod items)
-                bool eligiblePrismSpecial = c.IsArchotechOrSerum && c.BaseMarketValue >= 600f;
-                bool eligiblePrismGear = (c.IsWeapon || c.IsApparel || c.IsBionicOrImplant) && c.BaseMarketValue >= 600f;
+                // Tier 3: Prism Jackpot (archotech/serums, or top-tier weapons/apparel/mod items, capped at prismCap)
+                bool withinPrismCap = c.BaseMarketValue <= prismCap;
+                bool eligiblePrismSpecial = c.IsArchotechOrSerum && c.BaseMarketValue >= 600f && withinPrismCap;
+                bool eligiblePrismGear = (c.IsWeapon || c.IsApparel || c.IsBionicOrImplant) && c.BaseMarketValue >= 600f && withinPrismCap;
                 if (eligiblePrismSpecial || eligiblePrismGear)
                 {
                     pool.PrismJackpots.Add(c);

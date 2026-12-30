@@ -7,16 +7,29 @@ namespace ScrapSlot.Core
     {
         public int BatchId { get; set; }
         public int CreatedTick { get; set; }
+        /// <summary>
+        /// Tick when this batch expires. int.MaxValue means "keep until next spin" (no timer expiry).
+        /// </summary>
         public int ExpiresAtTick { get; set; }
         public float SpinChargeDelta { get; set; }
         public TagDelta TagDelta { get; set; } = new TagDelta();
         public List<TItem> QuarantinedItems { get; set; } = new List<TItem>();
     }
 
+    public sealed class UndoRestoreResult<TItem>
+    {
+        public bool BatchFullyRestored { get; set; }
+        public int RestoredCount { get; set; }
+        public int FailedCount { get; set; }
+        public float ChargeToRevert { get; set; }
+        public TagDelta TagDeltaToRevert { get; set; } = new TagDelta();
+        public UndoBatch<TItem> CompletedBatch { get; set; }
+    }
+
     /// <summary>
     /// Layer 3 Safety: Single-owner temporary quarantine buffer for the last 1-2 absorption batches.
     /// Items live strictly inside this buffer (never both on-map and in-buffer) until either:
-    ///   (a) Restored via UndoLatest (ownership moves back to map), OR
+    ///   (a) Restored via UndoLatest (ownership moves back to map ONLY when placement succeeds), OR
     ///   (b) Finalized via expiration, batch overflow, or FlushAllForSpin (explicitly destroyed once).
     /// This single-owner lifecycle guarantees zero duplication and zero evaporation across Scribe save/load.
     /// </summary>
@@ -62,7 +75,9 @@ namespace ScrapSlot.Core
                 return null;
 
             int clampedMax = Math.Clamp(maxBatches, 1, 2);
-            int clampedTimeout = Math.Clamp(timeoutSeconds, 5, 10);
+            int expiresAtTick = timeoutSeconds <= 0
+                ? int.MaxValue
+                : currentTick + Math.Clamp(timeoutSeconds, 5, 120) * TicksPerSecond;
 
             // Evict oldest batch(es) if at capacity, finalizing their items exactly once.
             while (_batches.Count >= clampedMax)
@@ -75,7 +90,7 @@ namespace ScrapSlot.Core
             {
                 BatchId = _nextBatchId++,
                 CreatedTick = currentTick,
-                ExpiresAtTick = currentTick + clampedTimeout * TicksPerSecond,
+                ExpiresAtTick = expiresAtTick,
                 SpinChargeDelta = spinChargeDelta,
                 TagDelta = tagDelta ?? new TagDelta(),
                 QuarantinedItems = new List<TItem>(items)
@@ -90,7 +105,7 @@ namespace ScrapSlot.Core
             int finalizedBatches = 0;
             for (int i = _batches.Count - 1; i >= 0; i--)
             {
-                if (currentTick >= _batches[i].ExpiresAtTick)
+                if (_batches[i].ExpiresAtTick != int.MaxValue && currentTick >= _batches[i].ExpiresAtTick)
                 {
                     FinalizeBatch(_batches[i], onFinalizeDestroy);
                     _batches.RemoveAt(i);
@@ -112,29 +127,114 @@ namespace ScrapSlot.Core
             return count;
         }
 
-        public UndoBatch<TItem> UndoLatest(Action<TItem> onRestoreToWorld)
+        /// <summary>
+        /// Safely attempts to restore the latest batch. If any item fails placement,
+        /// failed items remain in the batch and the batch/remaining charge are preserved for retry.
+        /// </summary>
+        public UndoRestoreResult<TItem> TryUndoLatest(Func<TItem, bool> tryRestoreToWorld)
         {
-            if (_batches.Count == 0)
-                return null;
+            var result = new UndoRestoreResult<TItem>();
+            if (_batches.Count == 0 || tryRestoreToWorld == null)
+                return result;
 
             int lastIndex = _batches.Count - 1;
             var batch = _batches[lastIndex];
-            _batches.RemoveAt(lastIndex);
+            int originalCount = batch.QuarantinedItems.Count;
+            if (originalCount == 0)
+            {
+                _batches.RemoveAt(lastIndex);
+                result.BatchFullyRestored = true;
+                result.CompletedBatch = batch;
+                return result;
+            }
+
+            var remaining = new List<TItem>();
+            int restoredCount = 0;
 
             for (int i = 0; i < batch.QuarantinedItems.Count; i++)
             {
-                onRestoreToWorld?.Invoke(batch.QuarantinedItems[i]);
+                var item = batch.QuarantinedItems[i];
+                if (tryRestoreToWorld(item))
+                {
+                    restoredCount++;
+                }
+                else
+                {
+                    remaining.Add(item);
+                }
             }
 
-            return batch;
+            result.RestoredCount = restoredCount;
+            result.FailedCount = remaining.Count;
+
+            if (remaining.Count == 0)
+            {
+                _batches.RemoveAt(lastIndex);
+                result.BatchFullyRestored = true;
+                result.CompletedBatch = batch;
+                result.ChargeToRevert = batch.SpinChargeDelta;
+                result.TagDeltaToRevert = batch.TagDelta;
+            }
+            else if (restoredCount == 0)
+            {
+                // Complete failure: keep batch and charge completely intact for retry
+                result.BatchFullyRestored = false;
+                result.ChargeToRevert = 0f;
+                result.TagDeltaToRevert = new TagDelta();
+            }
+            else
+            {
+                // Partial restore: keep unplaced items in batch and pro-rate reverted charge/tags
+                float restoredRatio = (float)restoredCount / originalCount;
+                float remainRatio = 1f - restoredRatio;
+
+                result.BatchFullyRestored = false;
+                result.ChargeToRevert = batch.SpinChargeDelta * restoredRatio;
+                result.TagDeltaToRevert = new TagDelta
+                {
+                    WeaponValue = batch.TagDelta.WeaponValue * restoredRatio,
+                    ApparelValue = batch.TagDelta.ApparelValue * restoredRatio,
+                    MechTechValue = batch.TagDelta.MechTechValue * restoredRatio,
+                    OtherValue = batch.TagDelta.OtherValue * restoredRatio
+                };
+
+                batch.QuarantinedItems = remaining;
+                batch.SpinChargeDelta *= remainRatio;
+                batch.TagDelta.WeaponValue *= remainRatio;
+                batch.TagDelta.ApparelValue *= remainRatio;
+                batch.TagDelta.MechTechValue *= remainRatio;
+                batch.TagDelta.OtherValue *= remainRatio;
+            }
+
+            return result;
         }
 
+        /// <summary>
+        /// Convenience wrapper assuming every restore succeeds.
+        /// </summary>
+        public UndoBatch<TItem> UndoLatest(Action<TItem> onRestoreToWorld)
+        {
+            var res = TryUndoLatest(item =>
+            {
+                onRestoreToWorld?.Invoke(item);
+                return true;
+            });
+            return res.CompletedBatch;
+        }
+
+        /// <summary>
+        /// Returns remaining seconds for the latest batch, or -1 if configured to keep until next spin.
+        /// </summary>
         public int GetRemainingSecondsForLatest(int currentTick)
         {
             if (_batches.Count == 0)
                 return 0;
 
-            int ticksLeft = Math.Max(0, _batches[_batches.Count - 1].ExpiresAtTick - currentTick);
+            int expires = _batches[_batches.Count - 1].ExpiresAtTick;
+            if (expires == int.MaxValue)
+                return -1;
+
+            int ticksLeft = Math.Max(0, expires - currentTick);
             return (int)Math.Ceiling(ticksLeft / (double)TicksPerSecond);
         }
 

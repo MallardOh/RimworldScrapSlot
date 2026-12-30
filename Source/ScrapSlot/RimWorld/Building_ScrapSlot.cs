@@ -52,6 +52,10 @@ namespace ScrapSlot
         private Zone_Stockpile _designatedInputZone;
         private int _designatedZoneId = -1;
 
+        // Cached adjacent hopper cells to avoid per-frame allocations in GetGizmos()
+        private readonly HashSet<IntVec3> _cachedHopperCells = new HashSet<IntVec3>();
+        private int _hopperCacheTick = -9999;
+
         public SpinGaugeAndTagTracker Tracker => _tracker;
         public UndoBufferManager<Thing> UndoBuffer => _undoBuffer;
         public Zone_Stockpile DesignatedInputZone => ResolveDesignatedZone();
@@ -63,6 +67,7 @@ namespace ScrapSlot
             base.SpawnSetup(map, respawningAfterLoad);
             _powerComp = GetComp<CompPowerTrader>();
             ResolveDesignatedZone();
+            RefreshAdjacentHopperCache(force: true);
         }
 
         public override void TickRare()
@@ -87,23 +92,44 @@ namespace ScrapSlot
 
         public override void DeSpawn(DestroyMode mode = DestroyMode.Vanish)
         {
-            // Safety: if building is deconstructed or destroyed while items are in Undo quarantine,
-            // drop quarantined items back onto the map instead of silently evaporating them!
-            if (mode != DestroyMode.Vanish && _undoBuffer.HasPendingUndo && Map != null)
+            // Safety: even on DestroyMode.Vanish (e.g. gravship/teleport/dev vanish) or deconstruction,
+            // attempt to safely drop any quarantined Undo items back onto the map first.
+            // Only destroy unplaceable items if dropping is impossible, and warn the player.
+            if (_undoBuffer.HasPendingUndo)
             {
-                IntVec3 dropCell = InteractionCell.IsValid && InteractionCell.InBounds(Map) ? InteractionCell : Position;
-                while (_undoBuffer.HasPendingUndo)
+                int undroppedCount = 0;
+                if (Map != null)
                 {
-                    var batch = _undoBuffer.UndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
-                    if (batch != null)
+                    IntVec3 dropCell = InteractionCell.IsValid && InteractionCell.InBounds(Map) ? InteractionCell : Position;
+                    while (_undoBuffer.HasPendingUndo)
                     {
-                        _tracker.RevertAbsorption(batch.SpinChargeDelta, batch.TagDelta);
+                        var res = _undoBuffer.TryUndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
+                        if (res.ChargeToRevert > 0f)
+                        {
+                            _tracker.RevertAbsorption(res.ChargeToRevert, res.TagDeltaToRevert);
+                        }
+
+                        if (!res.BatchFullyRestored)
+                        {
+                            // Cannot keep buffer alive across DeSpawn if placement is impossible;
+                            // finalize remaining unplaceable items and notify player.
+                            undroppedCount += _undoBuffer.TotalQuarantinedItemCount;
+                            _undoBuffer.FlushAllForSpin(FinalizeDestroyThing);
+                            break;
+                        }
                     }
                 }
-            }
-            else if (mode == DestroyMode.Vanish && _undoBuffer.HasPendingUndo)
-            {
-                _undoBuffer.FlushAllForSpin(FinalizeDestroyThing);
+                else
+                {
+                    undroppedCount = _undoBuffer.TotalQuarantinedItemCount;
+                    _undoBuffer.FlushAllForSpin(FinalizeDestroyThing);
+                }
+
+                if (undroppedCount > 0)
+                {
+                    Log.Warning($"[ScrapSlot] {undroppedCount} quarantined Undo item(s) could not be dropped during DeSpawn({mode}) and were finalized.");
+                    Messages.Message("ScrapSlot_Undo_DeSpawnDroppedWarning".Translate(undroppedCount), MessageTypeDefOf.CautionInput, false);
+                }
             }
 
             base.DeSpawn(mode);
@@ -241,22 +267,53 @@ namespace ScrapSlot
             _designatedZoneId = zone != null ? zone.ID : -1;
         }
 
-        private HashSet<IntVec3> CollectAdjacentHopperCells()
+        private static bool IsHopperBuilding(Building building)
         {
-            var cells = new HashSet<IntVec3>();
+            if (building == null || building.def == null)
+                return false;
+
+            if (string.Equals(building.def.defName, "Hopper", StringComparison.OrdinalIgnoreCase))
+                return true;
+
+            if (building.def.building != null && building.def.building.isHopper)
+                return true;
+
+            // Support modded hoppers (e.g. RimFridge/VFE/industrial hopper variants)
+            if (building is Building_Storage &&
+                building.def.defName.IndexOf("Hopper", StringComparison.OrdinalIgnoreCase) >= 0)
+            {
+                return true;
+            }
+
+            return false;
+        }
+
+        private HashSet<IntVec3> GetAdjacentHopperCellsCached()
+        {
+            RefreshAdjacentHopperCache(force: false);
+            return _cachedHopperCells;
+        }
+
+        private void RefreshAdjacentHopperCache(bool force)
+        {
+            int now = Find.TickManager?.TicksGame ?? 0;
+            if (!force && now - _hopperCacheTick < 60 && now >= _hopperCacheTick)
+                return;
+
+            _hopperCacheTick = now;
+            _cachedHopperCells.Clear();
             if (Map == null)
-                return cells;
+                return;
 
             foreach (IntVec3 adj in GenAdj.CellsAdjacentCardinal(this))
             {
                 if (!adj.InBounds(Map)) continue;
                 var building = adj.GetFirstBuilding(Map);
-                if (building != null && building.def.defName == "Hopper")
+                if (IsHopperBuilding(building))
                 {
-                    cells.Add(adj);
+                    _cachedHopperCells.Add(adj);
                 }
             }
-            return cells;
         }
 
         public (AbsorptionDryRunReport report, Dictionary<string, Thing> idToThing) RunDryRunScan()
@@ -268,9 +325,13 @@ namespace ScrapSlot
             if (Map == null)
                 return (new AbsorptionDryRunReport(), idToThing);
 
+            RefreshAdjacentHopperCache(force: true);
             var designatedZone = ResolveDesignatedZone();
-            var hopperCells = CollectAdjacentHopperCells();
-            var ctx = new RimWorldItemSnapshotBuilder.ScanContext(Map, designatedZone, hopperCells);
+            var ctx = new RimWorldItemSnapshotBuilder.ScanContext(
+                Map,
+                designatedZone,
+                _cachedHopperCells,
+                config.ProtectHomeNormalStockpiles);
 
             // Collect candidate cells efficiently
             if (config.DesignatedZoneOnly)
@@ -284,7 +345,7 @@ namespace ScrapSlot
                     }
                 }
 
-                foreach (var hc in hopperCells)
+                foreach (var hc in _cachedHopperCells)
                 {
                     ScanCellIntoSnapshots(hc, ctx, snapshots, idToThing);
                 }
@@ -327,35 +388,72 @@ namespace ScrapSlot
             }
         }
 
+        /// <summary>
+        /// Re-validates every Thing right at confirmation time (fresh BuildSnapshot + Evaluate)
+        /// so items that became Forbidden, moved out of range/zone, received quest tags, or changed stack
+        /// size since the Dry-Run scan are safely excluded and charged by current live value.
+        /// </summary>
         public void ExecuteConfirmedAbsorption(AbsorptionDryRunReport report, Dictionary<string, Thing> idToThing)
         {
             if (report == null || report.EligibleItems.Count == 0 || Map == null)
                 return;
 
             var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
+            RefreshAdjacentHopperCache(force: true);
+            var designatedZone = ResolveDesignatedZone();
+            var freshCtx = new RimWorldItemSnapshotBuilder.ScanContext(
+                Map,
+                designatedZone,
+                _cachedHopperCells,
+                config.ProtectHomeNormalStockpiles);
+
             var quarantined = new List<Thing>(report.EligibleItems.Count);
             var tagDelta = new TagDelta();
             float actualMarketValue = 0f;
+            int skippedOnRevalidate = 0;
 
             for (int i = 0; i < report.EligibleItems.Count; i++)
             {
-                var snap = report.EligibleItems[i];
-                if (!idToThing.TryGetValue(snap.ItemId, out var thing))
+                var staleSnap = report.EligibleItems[i];
+                if (!idToThing.TryGetValue(staleSnap.ItemId, out var thing))
                     continue;
 
-                if (thing == null || thing.Destroyed || !thing.Spawned)
+                if (thing == null || thing.Destroyed || !thing.Spawned || thing.Map != Map)
+                {
+                    skippedOnRevalidate++;
                     continue;
+                }
+
+                // Radius check if operating in radius mode and not in explicit zone/hopper
+                if (!config.DesignatedZoneOnly && thing.Position.DistanceTo(Position) > config.AbsorptionRadius + 0.5f)
+                {
+                    skippedOnRevalidate++;
+                    continue;
+                }
+
+                var freshSnap = RimWorldItemSnapshotBuilder.BuildSnapshot(thing, freshCtx);
+                if (ItemSafetyEvaluator.Evaluate(freshSnap, config) != SafetyRejectReason.Allowed)
+                {
+                    skippedOnRevalidate++;
+                    continue;
+                }
 
                 // Single-owner handoff: DeSpawn from map without destroying, move into Undo quarantine buffer
                 thing.DeSpawn(DestroyMode.Vanish);
                 quarantined.Add(thing);
 
-                actualMarketValue += snap.TotalMarketValue;
-                tagDelta.Add(snap.TagCategory, snap.TotalMarketValue);
+                actualMarketValue += freshSnap.TotalMarketValue;
+                tagDelta.Add(freshSnap.TagCategory, freshSnap.TotalMarketValue);
             }
 
             if (quarantined.Count == 0)
+            {
+                if (skippedOnRevalidate > 0)
+                {
+                    Messages.Message("ScrapSlot_DryRun_Empty".Translate(), this, MessageTypeDefOf.RejectInput, false);
+                }
                 return;
+            }
 
             float actualChargeDelta = actualMarketValue / Math.Max(1f, config.MarketValuePerSpin);
             int currentTick = Find.TickManager?.TicksGame ?? 0;
@@ -380,10 +478,23 @@ namespace ScrapSlot
                 return;
 
             IntVec3 dropCell = InteractionCell.IsValid && InteractionCell.InBounds(Map) ? InteractionCell : Position;
-            var batch = _undoBuffer.UndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
-            if (batch != null)
+            var res = _undoBuffer.TryUndoLatest(thing => RestoreThingToMap(thing, Map, dropCell));
+
+            if (res.ChargeToRevert > 0f)
             {
-                _tracker.RevertAbsorption(batch.SpinChargeDelta, batch.TagDelta);
+                _tracker.RevertAbsorption(res.ChargeToRevert, res.TagDeltaToRevert);
+            }
+
+            if (res.FailedCount > 0)
+            {
+                Messages.Message(
+                    "ScrapSlot_Undo_DropFailedRetry".Translate(res.FailedCount),
+                    this,
+                    MessageTypeDefOf.RejectInput,
+                    false);
+            }
+            else if (res.RestoredCount > 0)
+            {
                 ScrapSlotVfx.PlayTick(1.15f);
             }
         }
@@ -406,7 +517,7 @@ namespace ScrapSlot
 
             var config = ScrapSlotMod.Settings?.ToConfig() ?? new ScrapSlotConfig();
             var designatedZone = ResolveDesignatedZone();
-            bool hasInputTarget = !config.DesignatedZoneOnly || designatedZone != null || CollectAdjacentHopperCells().Count > 0;
+            bool hasInputTarget = !config.DesignatedZoneOnly || designatedZone != null || GetAdjacentHopperCellsCached().Count > 0;
 
             // 1. Absorb Scrap Gizmo
             var absorbCmd = new Command_Action
@@ -523,7 +634,14 @@ namespace ScrapSlot
             {
                 int currentTick = Find.TickManager?.TicksGame ?? 0;
                 int secs = _undoBuffer.GetRemainingSecondsForLatest(currentTick);
-                sb.Append("ScrapSlot_Inspect_UndoPending".Translate(_undoBuffer.BatchCount, _undoBuffer.TotalQuarantinedItemCount, secs));
+                if (secs < 0)
+                {
+                    sb.Append("ScrapSlot_Inspect_UndoPendingUntilSpin".Translate(_undoBuffer.BatchCount, _undoBuffer.TotalQuarantinedItemCount));
+                }
+                else
+                {
+                    sb.Append("ScrapSlot_Inspect_UndoPending".Translate(_undoBuffer.BatchCount, _undoBuffer.TotalQuarantinedItemCount, secs));
+                }
             }
 
             return sb.ToString().TrimEnd();
@@ -537,12 +655,26 @@ namespace ScrapSlot
             }
         }
 
-        private static void RestoreThingToMap(Thing thing, Map map, IntVec3 dropCell)
+        /// <summary>
+        /// Places a quarantined Thing back onto the map with nearby standable cell fallback.
+        /// Returns false if placement fails so UndoBufferManager preserves the item and charge.
+        /// </summary>
+        private static bool RestoreThingToMap(Thing thing, Map map, IntVec3 dropCell)
         {
             if (thing == null || thing.Destroyed || map == null)
-                return;
+                return false;
 
-            GenPlace.TryPlaceThing(thing, dropCell, map, ThingPlaceMode.Near);
+            IntVec3 safeCell = dropCell.IsValid && dropCell.InBounds(map) ? dropCell : map.Center;
+            if (GenPlace.TryPlaceThing(thing, safeCell, map, ThingPlaceMode.Near))
+                return true;
+
+            if (CellFinder.TryFindRandomCellNear(safeCell, map, 8, c => c.Standable(map) && !c.Fogged(map), out IntVec3 fallbackCell) &&
+                GenPlace.TryPlaceThing(thing, fallbackCell, map, ThingPlaceMode.Near))
+            {
+                return true;
+            }
+
+            return false;
         }
     }
 }
