@@ -9,3 +9,8 @@ Tests/**/obj/
 .idea/
 *.DS_Store
 TestResults/
+
+# Local Workshop identity and RimWorld 1.7 caches
+About/PublishedFileId.txt
+Assets.zip
+Assets.zip.*
