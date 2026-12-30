@@ -239,8 +239,11 @@ namespace ScrapSlot
             // Building / minified
             bool isBuildingOrMinified = thing is Building || thing is MinifiedThing || thing.def.building != null;
 
-            // Protected categories (food, medicine, raw resources, artifacts, archotech, drugs, CompUseEffect)
-            bool isProtectedCategory = hasUseEffect || IsProtectedThingDef(thing.def);
+            // Archotech / serums / artifacts / single-use CompUseEffect items
+            bool isArchotechOrSerum = hasUseEffect || IsArchotechOrSerumThingDef(thing.def);
+
+            // General protected categories (food, medicine, raw resources, drugs, etc.)
+            bool isProtectedCategory = IsProtectedThingDef(thing.def);
 
             // Hit points
             bool usesHp = thing.def.useHitPoints && thing.MaxHitPoints > 0;
@@ -260,6 +263,7 @@ namespace ScrapSlot
                 IsHeldByPawn = isHeldByPawn,
                 IsTraderItem = isTraderItem,
                 IsBuildingOrMinified = isBuildingOrMinified,
+                IsArchotechOrSerum = isArchotechOrSerum,
                 IsProtectedCategoryOrResource = isProtectedCategory,
                 CompTypeNames = unknownComps,
                 IsForbidden = thing.IsForbidden(Faction.OfPlayer),
@@ -297,6 +301,29 @@ namespace ScrapSlot
             }
 
             return ScrapTagCategory.Other;
+        }
+
+        private static bool IsArchotechOrSerumThingDef(ThingDef def)
+        {
+            if (def == null)
+                return false;
+
+            if (ItemSafetyEvaluator.IsArchotechOrSerumDefName(def.defName))
+                return true;
+
+            if (def.thingCategories != null)
+            {
+                for (int i = 0; i < def.thingCategories.Count; i++)
+                {
+                    var cat = def.thingCategories[i];
+                    if (cat == null) continue;
+                    string dn = cat.defName;
+                    if (dn == "Artifacts" || dn == "BodyPartsArchotech")
+                        return true;
+                }
+            }
+
+            return false;
         }
 
         private static bool IsProtectedThingDef(ThingDef def)

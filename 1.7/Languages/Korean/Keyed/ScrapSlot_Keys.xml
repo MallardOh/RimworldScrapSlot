@@ -33,6 +33,13 @@
   <ScrapSlot_DryRun_Summary>흡수 대상: {0}개 | 총 시장가치: {1}은 | 스핀 충전: +{2}</ScrapSlot_DryRun_Summary>
   <ScrapSlot_DryRun_Categories>무기: {0}개 | 방어구: {1}개 | 기계·부품: {2}개 | 기타: {3}개</ScrapSlot_DryRun_Categories>
   <ScrapSlot_DryRun_ProtectedNote>보호 규칙으로 제외된 아이템: {0}개</ScrapSlot_DryRun_ProtectedNote>
+  <ScrapSlot_DryRun_Reason_Resource>원자재 {0}</ScrapSlot_DryRun_Reason_Resource>
+  <ScrapSlot_DryRun_Reason_Storage>저장고보호 {0}</ScrapSlot_DryRun_Reason_Storage>
+  <ScrapSlot_DryRun_Reason_Filter>필터 {0}</ScrapSlot_DryRun_Reason_Filter>
+  <ScrapSlot_DryRun_Reason_Forbidden>금지 {0}</ScrapSlot_DryRun_Reason_Forbidden>
+  <ScrapSlot_DryRun_Reason_QuestBonded>결속·퀘스트 {0}</ScrapSlot_DryRun_Reason_QuestBonded>
+  <ScrapSlot_DryRun_Reason_CustomComp>기타Comp {0}</ScrapSlot_DryRun_Reason_CustomComp>
+  <ScrapSlot_DryRun_Reason_Other>기타 {0}</ScrapSlot_DryRun_Reason_Other>
   <ScrapSlot_DryRun_Confirm>{0}개 흡수 실행</ScrapSlot_DryRun_Confirm>
   <ScrapSlot_DryRun_Cancel>취소</ScrapSlot_DryRun_Cancel>
   <ScrapSlot_DryRun_Empty>대상 구역에 조건을 충족하는 흡수 가능 고물이 없습니다.</ScrapSlot_DryRun_Empty>
@@ -56,6 +63,8 @@
   <ScrapSlot_Setting_PityGain>꽝 1회당 천장 증가량 (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
   <ScrapSlot_Setting_Radius>기본 흡수 반경 (칸): {0}</ScrapSlot_Setting_Radius>
   <ScrapSlot_Setting_DesignatedOnly>지정된 고물 투입 존만 흡수 (기본 권장)</ScrapSlot_Setting_DesignatedOnly>
+  <ScrapSlot_Setting_StrictDesignatedZone>지정 투입 존·호퍼에도 엄격 필터 적용 (기본 OFF: 올려둔 대부분 아이템 흡수)</ScrapSlot_Setting_StrictDesignatedZone>
+  <ScrapSlot_Setting_ProtectArchotechInDesignatedZone>지정 투입 존에서 아코텍·치료/부활 혈청 보호 (기본 ON)</ScrapSlot_Setting_ProtectArchotechInDesignatedZone>
   <ScrapSlot_Setting_ProtectHomeNormal>반경 모드에서 홈 구역 보통(Normal) 이상 저장 구역 보호</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>기본 고물 필터 사용 (오염됨 OR 내구도 60% 이하 &amp; 하급~평범)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Dry-Run 미리보기 생략 (즉시 흡수 - 기본값 OFF)</ScrapSlot_Setting_InstantAbsorb>

@@ -33,6 +33,13 @@
   <ScrapSlot_DryRun_Summary>Eligible items: {0} | Total market value: {1} silver | +{2} spin charge</ScrapSlot_DryRun_Summary>
   <ScrapSlot_DryRun_Categories>Weapons: {0} | Apparel: {1} | Mech/Tech: {2} | Other: {3}</ScrapSlot_DryRun_Categories>
   <ScrapSlot_DryRun_ProtectedNote>Protected / excluded items skipped: {0}</ScrapSlot_DryRun_ProtectedNote>
+  <ScrapSlot_DryRun_Reason_Resource>Resources {0}</ScrapSlot_DryRun_Reason_Resource>
+  <ScrapSlot_DryRun_Reason_Storage>Storage {0}</ScrapSlot_DryRun_Reason_Storage>
+  <ScrapSlot_DryRun_Reason_Filter>Filter {0}</ScrapSlot_DryRun_Reason_Filter>
+  <ScrapSlot_DryRun_Reason_Forbidden>Forbidden {0}</ScrapSlot_DryRun_Reason_Forbidden>
+  <ScrapSlot_DryRun_Reason_QuestBonded>Quest/Bonded {0}</ScrapSlot_DryRun_Reason_QuestBonded>
+  <ScrapSlot_DryRun_Reason_CustomComp>CustomComp {0}</ScrapSlot_DryRun_Reason_CustomComp>
+  <ScrapSlot_DryRun_Reason_Other>Other {0}</ScrapSlot_DryRun_Reason_Other>
   <ScrapSlot_DryRun_Confirm>Absorb {0} Items</ScrapSlot_DryRun_Confirm>
   <ScrapSlot_DryRun_Cancel>Cancel</ScrapSlot_DryRun_Cancel>
   <ScrapSlot_DryRun_Empty>No eligible scrap items found in the target area.</ScrapSlot_DryRun_Empty>
@@ -56,6 +63,8 @@
   <ScrapSlot_Setting_PityGain>Pity gauge gain per miss (5%~10%): {0}%</ScrapSlot_Setting_PityGain>
   <ScrapSlot_Setting_Radius>Default absorption radius (tiles): {0}</ScrapSlot_Setting_Radius>
   <ScrapSlot_Setting_DesignatedOnly>Designated input zone only (recommended, safer)</ScrapSlot_Setting_DesignatedOnly>
+  <ScrapSlot_Setting_StrictDesignatedZone>Use strict filter inside designated zone / hopper (default OFF: absorb most placed items)</ScrapSlot_Setting_StrictDesignatedZone>
+  <ScrapSlot_Setting_ProtectArchotechInDesignatedZone>Protect Archotech &amp; healer/resurrector serums in designated zone (default ON)</ScrapSlot_Setting_ProtectArchotechInDesignatedZone>
   <ScrapSlot_Setting_ProtectHomeNormal>Protect Normal+ priority stockpiles in Home Area (radius mode)</ScrapSlot_Setting_ProtectHomeNormal>
   <ScrapSlot_Setting_DefaultFilter>Use default junk filter (Tainted OR HP &lt;= 60% &amp; Awful~Normal)</ScrapSlot_Setting_DefaultFilter>
   <ScrapSlot_Setting_InstantAbsorb>Skip Dry-Run confirmation popup (Instant Absorb - OFF by default)</ScrapSlot_Setting_InstantAbsorb>

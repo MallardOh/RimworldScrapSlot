@@ -68,9 +68,25 @@ namespace ScrapSlot.Core
         };
 
         /// <summary>
-        /// DefNames that are unconditionally hard-excluded (raw materials, serums, archotech, high-tier medicine, silver/gold).
+        /// Ultra-rare Archotech, healer/resurrector serums, and persona cores.
+        /// Protected even in relaxed designated input zone/hopper mode unless explicitly disabled in settings.
         /// </summary>
-        private static readonly HashSet<string> HardExcludedDefNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        private static readonly HashSet<string> ArchotechAndSerumDefNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "MechSerumHealer",
+            "MechSerumResurrector",
+            "ArchotechEye",
+            "ArchotechArm",
+            "ArchotechLeg",
+            "AIPersonaCore",
+            "TechprofSubpersonaCore"
+        };
+
+        /// <summary>
+        /// Raw materials, components, medicine, and common supplies.
+        /// Strictly protected in radius mode (and strict designated zone mode); allowed in relaxed designated zone/hopper mode.
+        /// </summary>
+        private static readonly HashSet<string> RawResourceAndSupplyDefNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
             "Silver",
             "Gold",
@@ -86,25 +102,18 @@ namespace ScrapSlot.Core
             "MedicineUltratech",
             "MedicineIndustrial",
             "MedicineHerbal",
-            "MechSerumHealer",
-            "MechSerumResurrector",
             "Luciferium",
-            "ArchotechEye",
-            "ArchotechArm",
-            "ArchotechLeg",
-            "AIPersonaCore",
-            "TechprofSubpersonaCore",
             "SubcoreBasic",
             "SubcoreRegular",
             "SubcoreHigh"
         };
 
-        public static bool IsProtectedDefName(string defName)
+        public static bool IsArchotechOrSerumDefName(string defName)
         {
             if (string.IsNullOrEmpty(defName))
-                return true;
+                return false;
 
-            if (HardExcludedDefNames.Contains(defName))
+            if (ArchotechAndSerumDefNames.Contains(defName))
                 return true;
 
             if (defName.IndexOf("Archotech", StringComparison.OrdinalIgnoreCase) >= 0 ||
@@ -118,6 +127,40 @@ namespace ScrapSlot.Core
                 defName.IndexOf("InfiniteChemreactor", StringComparison.OrdinalIgnoreCase) >= 0)
             {
                 return true;
+            }
+
+            return false;
+        }
+
+        public static bool IsRawResourceOrSupplyDefName(string defName)
+        {
+            if (string.IsNullOrEmpty(defName))
+                return false;
+
+            return RawResourceAndSupplyDefNames.Contains(defName);
+        }
+
+        public static bool IsProtectedDefName(string defName)
+        {
+            if (string.IsNullOrEmpty(defName))
+                return true;
+
+            return IsArchotechOrSerumDefName(defName) || IsRawResourceOrSupplyDefName(defName);
+        }
+
+        public static bool HasUseEffectComp(IReadOnlyList<string> compTypeNames)
+        {
+            if (compTypeNames == null || compTypeNames.Count == 0)
+                return false;
+
+            for (int i = 0; i < compTypeNames.Count; i++)
+            {
+                string name = compTypeNames[i];
+                if (!string.IsNullOrWhiteSpace(name) &&
+                    name.IndexOf("CompUseEffect", StringComparison.OrdinalIgnoreCase) >= 0)
+                {
+                    return true;
+                }
             }
 
             return false;
@@ -176,7 +219,10 @@ namespace ScrapSlot.Core
             if (item == null)
                 return SafetyRejectReason.HardExcluded_ZeroOrNegativeValue;
 
-            // --- Layer 2: Hard Exclusions (cannot be overridden by filter settings) ---
+            bool inExplicitInput = item.IsInDesignatedInputZone || item.IsInAdjacentInputHopper;
+            bool useRelaxedDesignatedRules = inExplicitInput && !config.StrictFilterInDesignatedZone;
+
+            // --- Layer 2: Absolute Hard Exclusions (ALWAYS enforced in both Designated Zone/Hopper and Radius mode) ---
             if (item.IsQuestRelated)
                 return SafetyRejectReason.HardExcluded_Quest;
 
@@ -195,11 +241,28 @@ namespace ScrapSlot.Core
             if (item.IsBuildingOrMinified)
                 return SafetyRejectReason.HardExcluded_BuildingOrMinified;
 
-            if (item.IsProtectedCategoryOrResource || IsProtectedDefName(item.DefName))
-                return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
+            bool isArchotechOrSerum = item.IsArchotechOrSerum || IsArchotechOrSerumDefName(item.DefName);
+            bool hasUseEffect = HasUseEffectComp(item.CompTypeNames);
 
-            if (HasUnknownCustomComp(item.CompTypeNames))
-                return SafetyRejectReason.HardExcluded_UnknownCustomComp;
+            if (!useRelaxedDesignatedRules)
+            {
+                // Radius mode (or strict designated zone mode): enforce full resource/category and custom Comp protections
+                if (isArchotechOrSerum || item.IsProtectedCategoryOrResource || IsProtectedDefName(item.DefName))
+                    return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
+
+                if (HasUnknownCustomComp(item.CompTypeNames))
+                    return SafetyRejectReason.HardExcluded_UnknownCustomComp;
+            }
+            else if (config.ProtectArchotechAndSerumsInDesignatedZone)
+            {
+                // Relaxed designated zone/hopper mode: allow raw materials, food, medicine, and non-critical custom Comps,
+                // while still guarding Archotech, healer/resurrector serums, artifacts, and CompUseEffect items (toggleable).
+                if (isArchotechOrSerum)
+                    return SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource;
+
+                if (hasUseEffect)
+                    return SafetyRejectReason.HardExcluded_UnknownCustomComp;
+            }
 
             if (item.TotalMarketValue <= 0f || item.StackCount <= 0)
                 return SafetyRejectReason.HardExcluded_ZeroOrNegativeValue;
@@ -207,8 +270,6 @@ namespace ScrapSlot.Core
             // --- Layer 4: Forbid, Designated Zone & Storage Protection ---
             if (item.IsForbidden)
                 return SafetyRejectReason.Protected_Forbidden;
-
-            bool inExplicitInput = item.IsInDesignatedInputZone || item.IsInAdjacentInputHopper;
 
             if (config.DesignatedZoneOnly && !inExplicitInput)
                 return SafetyRejectReason.Protected_OutsideDesignatedZone;
@@ -226,9 +287,10 @@ namespace ScrapSlot.Core
             if (!inExplicitInput && item.IsInHomeImportantStockpile)
                 return SafetyRejectReason.Protected_HomeImportantStockpile;
 
-            // --- Default Junk Filter (ON by default, user-editable) ---
-            // Spec: Tainted OR (HP <= 60% AND Awful..Normal)
-            if (config.UseDefaultJunkFilter)
+            // --- Default Junk Filter ---
+            // Relaxed in designated zone/hopper unless StrictFilterInDesignatedZone is enabled.
+            // Enforced in radius mode whenever UseDefaultJunkFilter is ON.
+            if (config.UseDefaultJunkFilter && !useRelaxedDesignatedRules)
             {
                 bool matchesTainted = item.IsTainted;
                 bool matchesLowHpLowQuality =

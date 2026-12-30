@@ -12,6 +12,8 @@ namespace ScrapSlot
         public float PityGainPerMiss = 0.075f;
         public int AbsorptionRadius = 12;
         public bool DesignatedZoneOnly = true;
+        public bool StrictFilterInDesignatedZone = false;
+        public bool ProtectArchotechAndSerumsInDesignatedZone = true;
         public bool ProtectHomeNormalStockpiles = true;
         public bool UseDefaultJunkFilter = true;
         public bool SkipDryRunConfirmation = false;
@@ -28,6 +30,8 @@ namespace ScrapSlot
             Scribe_Values.Look(ref PityGainPerMiss, "pityGainPerMiss", 0.075f);
             Scribe_Values.Look(ref AbsorptionRadius, "absorptionRadius", 12);
             Scribe_Values.Look(ref DesignatedZoneOnly, "designatedZoneOnly", true);
+            Scribe_Values.Look(ref StrictFilterInDesignatedZone, "strictFilterInDesignatedZone", false);
+            Scribe_Values.Look(ref ProtectArchotechAndSerumsInDesignatedZone, "protectArchotechAndSerumsInDesignatedZone", true);
             Scribe_Values.Look(ref ProtectHomeNormalStockpiles, "protectHomeNormalStockpiles", true);
             Scribe_Values.Look(ref UseDefaultJunkFilter, "useDefaultJunkFilter", true);
             Scribe_Values.Look(ref SkipDryRunConfirmation, "skipDryRunConfirmation", false);
@@ -43,6 +47,8 @@ namespace ScrapSlot
                 PityGainPerMiss = PityGainPerMiss,
                 AbsorptionRadius = AbsorptionRadius,
                 DesignatedZoneOnly = DesignatedZoneOnly,
+                StrictFilterInDesignatedZone = StrictFilterInDesignatedZone,
+                ProtectArchotechAndSerumsInDesignatedZone = ProtectArchotechAndSerumsInDesignatedZone,
                 ProtectHomeNormalStockpiles = ProtectHomeNormalStockpiles,
                 UseDefaultJunkFilter = UseDefaultJunkFilter,
                 SkipDryRunConfirmation = SkipDryRunConfirmation,
@@ -95,6 +101,8 @@ namespace ScrapSlot
 
             listing.Gap(10f);
             listing.CheckboxLabeled("ScrapSlot_Setting_DesignatedOnly".Translate(), ref Settings.DesignatedZoneOnly);
+            listing.CheckboxLabeled("ScrapSlot_Setting_StrictDesignatedZone".Translate(), ref Settings.StrictFilterInDesignatedZone);
+            listing.CheckboxLabeled("ScrapSlot_Setting_ProtectArchotechInDesignatedZone".Translate(), ref Settings.ProtectArchotechAndSerumsInDesignatedZone);
             listing.CheckboxLabeled("ScrapSlot_Setting_ProtectHomeNormal".Translate(), ref Settings.ProtectHomeNormalStockpiles);
             listing.CheckboxLabeled("ScrapSlot_Setting_DefaultFilter".Translate(), ref Settings.UseDefaultJunkFilter);
             listing.CheckboxLabeled("ScrapSlot_Setting_InstantAbsorb".Translate(), ref Settings.SkipDryRunConfirmation);

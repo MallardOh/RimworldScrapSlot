@@ -71,6 +71,7 @@ namespace ScrapSlot.Core
         public bool IsHeldByPawn { get; set; }
         public bool IsTraderItem { get; set; }
         public bool IsBuildingOrMinified { get; set; }
+        public bool IsArchotechOrSerum { get; set; }
         public bool IsProtectedCategoryOrResource { get; set; }
         public IReadOnlyList<string> CompTypeNames { get; set; } = System.Array.Empty<string>();
 
@@ -96,6 +97,17 @@ namespace ScrapSlot.Core
         public bool IsEligible => Reason == SafetyRejectReason.Allowed;
     }
 
+    public sealed class RejectReasonSummary
+    {
+        public int ResourceOrProtectedCount { get; set; }
+        public int StorageProtectedCount { get; set; }
+        public int DefaultFilterCount { get; set; }
+        public int ForbiddenCount { get; set; }
+        public int QuestBondedUniqueCount { get; set; }
+        public int UnknownCustomCompCount { get; set; }
+        public int OtherCount { get; set; }
+    }
+
     public sealed class AbsorptionDryRunReport
     {
         public List<ItemSafetySnapshot> EligibleItems { get; } = new List<ItemSafetySnapshot>();
@@ -107,5 +119,42 @@ namespace ScrapSlot.Core
         public int MechTechCount { get; set; }
         public int OtherCount { get; set; }
         public int TotalItemStacks => EligibleItems.Count;
+
+        public RejectReasonSummary BuildRejectSummary()
+        {
+            var summary = new RejectReasonSummary();
+            for (int i = 0; i < RejectedItems.Count; i++)
+            {
+                switch (RejectedItems[i].Reason)
+                {
+                    case SafetyRejectReason.HardExcluded_ProtectedCategoryOrResource:
+                        summary.ResourceOrProtectedCount++;
+                        break;
+                    case SafetyRejectReason.Protected_StorageBuildingOrMod:
+                    case SafetyRejectReason.Protected_HomeImportantStockpile:
+                    case SafetyRejectReason.Protected_OutsideDesignatedZone:
+                        summary.StorageProtectedCount++;
+                        break;
+                    case SafetyRejectReason.FilteredOut_DefaultJunkFilter:
+                        summary.DefaultFilterCount++;
+                        break;
+                    case SafetyRejectReason.Protected_Forbidden:
+                        summary.ForbiddenCount++;
+                        break;
+                    case SafetyRejectReason.HardExcluded_Quest:
+                    case SafetyRejectReason.HardExcluded_Bonded:
+                    case SafetyRejectReason.HardExcluded_UniqueOrNamed:
+                        summary.QuestBondedUniqueCount++;
+                        break;
+                    case SafetyRejectReason.HardExcluded_UnknownCustomComp:
+                        summary.UnknownCustomCompCount++;
+                        break;
+                    default:
+                        summary.OtherCount++;
+                        break;
+                }
+            }
+            return summary;
+        }
     }
 }

@@ -12,6 +12,8 @@ namespace ScrapSlot.Core
         public float PityGainPerMiss { get; set; } = 0.075f;         // 5% - 10%
         public int AbsorptionRadius { get; set; } = 12;
         public bool DesignatedZoneOnly { get; set; } = true;
+        public bool StrictFilterInDesignatedZone { get; set; } = false;
+        public bool ProtectArchotechAndSerumsInDesignatedZone { get; set; } = true;
         public bool ProtectHomeNormalStockpiles { get; set; } = true; // Protect Normal+ stockpiles in Home Area
         public bool UseDefaultJunkFilter { get; set; } = true;
         public bool SkipDryRunConfirmation { get; set; } = false;    // Default OFF (Dry-Run ON)

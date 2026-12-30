@@ -17,9 +17,10 @@ namespace ScrapSlot
         private readonly Building_ScrapSlot _machine;
         private readonly AbsorptionDryRunReport _report;
         private readonly Dictionary<string, Thing> _idToThing;
+        private readonly string _rejectBreakdownLine;
         private Vector2 _scrollPos;
 
-        public override Vector2 InitialSize => new Vector2(560f, 460f);
+        public override Vector2 InitialSize => new Vector2(560f, 480f);
 
         public Dialog_AbsorbDryRun(
             Building_ScrapSlot machine,
@@ -29,9 +30,35 @@ namespace ScrapSlot
             _machine = machine;
             _report = report;
             _idToThing = idToThing;
+            _rejectBreakdownLine = BuildRejectBreakdownLine(report);
             doCloseX = true;
             forcePause = true;
             absorbInputAroundWindow = true;
+        }
+
+        private static string BuildRejectBreakdownLine(AbsorptionDryRunReport report)
+        {
+            if (report == null || report.RejectedItems.Count == 0)
+                return string.Empty;
+
+            var s = report.BuildRejectSummary();
+            var parts = new List<string>(7);
+            if (s.ResourceOrProtectedCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_Resource".Translate(s.ResourceOrProtectedCount).ToString());
+            if (s.StorageProtectedCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_Storage".Translate(s.StorageProtectedCount).ToString());
+            if (s.DefaultFilterCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_Filter".Translate(s.DefaultFilterCount).ToString());
+            if (s.ForbiddenCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_Forbidden".Translate(s.ForbiddenCount).ToString());
+            if (s.QuestBondedUniqueCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_QuestBonded".Translate(s.QuestBondedUniqueCount).ToString());
+            if (s.UnknownCustomCompCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_CustomComp".Translate(s.UnknownCustomCompCount).ToString());
+            if (s.OtherCount > 0)
+                parts.Add("ScrapSlot_DryRun_Reason_Other".Translate(s.OtherCount).ToString());
+
+            return string.Join(" / ", parts);
         }
 
         public override void DoWindowContents(Rect inRect)
@@ -62,8 +89,22 @@ namespace ScrapSlot
             Widgets.Label(
                 new Rect(inRect.x, y, inRect.width, 24f),
                 "ScrapSlot_DryRun_ProtectedNote".Translate(_report.RejectedItems.Count));
+            y += 22f;
+
+            if (!string.IsNullOrEmpty(_rejectBreakdownLine))
+            {
+                GameFont prevFont = Text.Font;
+                Text.Font = GameFont.Tiny;
+                GUI.color = new Color(0.78f, 0.82f, 0.78f);
+                Widgets.Label(new Rect(inRect.x + 8f, y, inRect.width - 8f, 20f), _rejectBreakdownLine);
+                Text.Font = prevFont;
+                y += 22f;
+            }
+            else
+            {
+                y += 6f;
+            }
             GUI.color = Color.white;
-            y += 28f;
 
             // Virtualized scrollable preview of eligible items (only draws visible rows in viewport)
             Rect listOuter = new Rect(inRect.x, y, inRect.width, inRect.height - (y - inRect.y) - 48f);
