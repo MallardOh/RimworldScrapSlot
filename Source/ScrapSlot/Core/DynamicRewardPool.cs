@@ -19,6 +19,7 @@ namespace ScrapSlot.Core
         public bool IsApparel { get; set; }
         public bool IsBionicOrImplant { get; set; }
         public bool IsArchotechOrSerum { get; set; }
+        public bool IsUniqueWeapon { get; set; }
         public bool IsSingleUseArtifact { get; set; }
         public bool IsQuestOnlyOrDebug { get; set; }
         public bool IsUnstableOrBlacklisted { get; set; }
@@ -37,6 +38,10 @@ namespace ScrapSlot.Core
         public List<RewardDefCandidate> PracticalSupplies { get; } = new List<RewardDefCandidate>();
         public List<RewardDefCandidate> TacticalRares { get; } = new List<RewardDefCandidate>();
         public List<RewardDefCandidate> PrismJackpots { get; } = new List<RewardDefCandidate>();
+        /// <summary>
+        /// Odyssey / modded unique trait weapons (CompUniqueWeapon) prioritized for Lucky Natural Prism Jackpots.
+        /// </summary>
+        public List<RewardDefCandidate> UniqueWeapons { get; } = new List<RewardDefCandidate>();
 
         public int TotalCandidatesScanned { get; private set; }
         public int ExcludedCandidates { get; private set; }
@@ -127,13 +132,21 @@ namespace ScrapSlot.Core
                     pool.TacticalRares.Add(c);
                 }
 
-                // Tier 3: Prism Jackpot (archotech/serums, or top-tier weapons/apparel/mod items, capped at prismCap)
+                // Tier 3: Prism Jackpot (archotech/serums, unique trait weapons, or top-tier weapons/apparel/mod items, capped at prismCap)
                 bool withinPrismCap = c.BaseMarketValue <= prismCap;
-                bool eligiblePrismSpecial = c.IsArchotechOrSerum && c.BaseMarketValue >= 600f && withinPrismCap;
-                bool eligiblePrismGear = (c.IsWeapon || c.IsApparel || c.IsBionicOrImplant) && c.BaseMarketValue >= 600f && withinPrismCap;
-                if (eligiblePrismSpecial || eligiblePrismGear)
+                if (c.IsUniqueWeapon && c.BaseMarketValue >= 200f && withinPrismCap)
                 {
+                    pool.UniqueWeapons.Add(c);
                     pool.PrismJackpots.Add(c);
+                }
+                else
+                {
+                    bool eligiblePrismSpecial = c.IsArchotechOrSerum && c.BaseMarketValue >= 600f && withinPrismCap;
+                    bool eligiblePrismGear = (c.IsWeapon || c.IsApparel || c.IsBionicOrImplant) && c.BaseMarketValue >= 600f && withinPrismCap;
+                    if (eligiblePrismSpecial || eligiblePrismGear)
+                    {
+                        pool.PrismJackpots.Add(c);
+                    }
                 }
             }
 

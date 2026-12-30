@@ -78,7 +78,7 @@ namespace ScrapSlot
             Find.CameraDriver?.shaker?.DoShake(0.32f);
         }
 
-        public static void TriggerWorldFeedback(Building_ScrapSlot machine, SpinOutcome outcome, Thing spawnedReward)
+        public static void TriggerWorldFeedback(Building_ScrapSlot machine, SpinOutcome outcome, System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards)
         {
             if (machine == null || !machine.Spawned || machine.Map == null || outcome == null)
                 return;
@@ -115,29 +115,81 @@ namespace ScrapSlot
                     break;
 
                 case SlotRewardTier.PrismJackpot:
-                    // Triple golden wave rings (works even while paused) + multi-beam light columns + 1.2s burst & shake + fanfare
-                    machine.TriggerWinWorldWave(SlotRewardTier.PrismJackpot);
+                    bool isLuckyNatural = outcome.IsNaturalLuckyPrism;
+                    machine.TriggerWinWorldWave(SlotRewardTier.PrismJackpot, isLuckyNatural);
                     SpawnPrismLightColumns(drawPos, dropPos, map);
-                    machine.StartJackpotWorldCelebration(72); // ~1.2s at 60 TPS
-                    Find.CameraDriver?.shaker?.DoShake(0.55f);
+                    machine.StartJackpotWorldCelebration(isLuckyNatural ? 96 : 66);
+                    Find.CameraDriver?.shaker?.DoShake(isLuckyNatural ? 0.68f : 0.48f);
                     PlayJackpot();
 
-                    string rewardLabel = spawnedReward != null
-                        ? spawnedReward.LabelCap
+                    string rewardLabel = (spawnedRewards != null && spawnedRewards.Count > 0 && spawnedRewards[0] != null)
+                        ? spawnedRewards[0].LabelCap.ToString()
                         : (outcome.RewardDef?.Label ?? "ScrapSlot_UI_DefaultPrismReward".Translate().ToString());
 
-                    int bonusCount = outcome.BonusDrops != null ? outcome.BonusDrops.Count : 0;
-                    string bannerMsg = bonusCount > 0
-                        ? "ScrapSlot_Jackpot_BannerBundle".Translate(rewardLabel, bonusCount).ToString()
-                        : "ScrapSlot_Jackpot_Banner".Translate(rewardLabel).ToString();
+                    string bonusNames = BuildBonusNamesText(outcome, spawnedRewards);
+                    string bannerMsg;
+                    if (isLuckyNatural)
+                    {
+                        bannerMsg = !string.IsNullOrEmpty(bonusNames)
+                            ? "ScrapSlot_Jackpot_LuckyBannerBundleNames".Translate(rewardLabel, bonusNames).ToString()
+                            : "ScrapSlot_Jackpot_LuckyBanner".Translate(rewardLabel).ToString();
+                    }
+                    else
+                    {
+                        bannerMsg = !string.IsNullOrEmpty(bonusNames)
+                            ? "ScrapSlot_Jackpot_PityBannerBundleNames".Translate(rewardLabel, bonusNames).ToString()
+                            : "ScrapSlot_Jackpot_Banner".Translate(rewardLabel).ToString();
+                    }
 
+                    LookTargets targets = BuildDropLookTargets(spawnedRewards, dropCell, map);
                     Messages.Message(
                         bannerMsg,
-                        new LookTargets(dropCell, map),
+                        targets,
                         MessageTypeDefOf.PositiveEvent,
                         historical: true);
                     break;
             }
+        }
+
+        public static string BuildBonusNamesText(SpinOutcome outcome, System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards)
+        {
+            var names = new System.Collections.Generic.List<string>();
+            if (spawnedRewards != null && spawnedRewards.Count > 1)
+            {
+                for (int i = 1; i < spawnedRewards.Count; i++)
+                {
+                    if (spawnedRewards[i] != null)
+                        names.Add(spawnedRewards[i].LabelCap.ToString());
+                }
+            }
+            else if (outcome?.BonusDrops != null && outcome.BonusDrops.Count > 0)
+            {
+                for (int i = 0; i < outcome.BonusDrops.Count; i++)
+                {
+                    var b = outcome.BonusDrops[i];
+                    if (b?.RewardDef == null) continue;
+                    var def = RimWorldDefPoolBuilder.ResolveThingDef(b.RewardDef.DefName);
+                    names.Add(def != null ? def.LabelCap.ToString() : b.RewardDef.Label);
+                }
+            }
+
+            return names.Count > 0 ? string.Join(", ", names) : string.Empty;
+        }
+
+        private static LookTargets BuildDropLookTargets(System.Collections.Generic.IReadOnlyList<Thing> spawnedRewards, IntVec3 fallbackCell, Map map)
+        {
+            if (spawnedRewards != null && spawnedRewards.Count > 0)
+            {
+                var list = new System.Collections.Generic.List<Thing>(spawnedRewards.Count);
+                for (int i = 0; i < spawnedRewards.Count; i++)
+                {
+                    if (spawnedRewards[i] != null && !spawnedRewards[i].Destroyed)
+                        list.Add(spawnedRewards[i]);
+                }
+                if (list.Count > 0)
+                    return new LookTargets(list);
+            }
+            return new LookTargets(fallbackCell, map);
         }
 
         private static void SpawnRareLightColumn(Vector3 machinePos, Vector3 dropPos, Map map)

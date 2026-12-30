@@ -39,6 +39,7 @@ namespace ScrapSlot.Core
         public SlotRewardTier Tier { get; set; }
         public int BetMultiplier { get; set; } = 1;
         public bool WasPityTriggered { get; set; }
+        public bool IsNaturalLuckyPrism => Tier == SlotRewardTier.PrismJackpot && !WasPityTriggered;
         public bool TriggersNearMissTension { get; set; }
         public ReelSymbolKind[] Reels { get; set; } = new ReelSymbolKind[3];
         /// <summary>
@@ -67,18 +68,19 @@ namespace ScrapSlot.Core
     /// </summary>
     public static class SlotSpinEngine
     {
-        public const double ProbMiss = 0.452;
+        public const double ProbMiss = 0.455;
         public const double ProbSupply = 0.350;
         public const double ProbRare = 0.160;
-        public const double ProbPrism = 0.038;
+        public const double ProbPrism = 0.035;
 
         /// <summary>
         /// Recalibrated EV target multipliers for 1,000 silver/spin default, 4-bracket pity,
-        /// and 2-3 item Prism Jackpot bundle drops.
+        /// Pity Prism (2-item bundle, resets pity) vs Lucky Natural Prism (3-4 item bundle with 2 top-tier
+        /// + UniqueWeapon priority, preserves pity gauge).
         /// </summary>
-        public const float SupplyTargetMultiplier = 0.80f;
-        public const float RareTargetMultiplier = 1.45f;
-        public const float PrismTargetMultiplier = 3.55f;
+        public const float SupplyTargetMultiplier = 0.58f;
+        public const float RareTargetMultiplier = 1.15f;
+        public const float PrismTargetMultiplier = 2.45f;
 
         public const float QualityMultExcellent = 1.20f;
         public const float QualityMultMasterwork = 1.45f;
@@ -170,9 +172,18 @@ namespace ScrapSlot.Core
                     break;
 
                 case SlotRewardTier.PrismJackpot:
-                    tracker.ResetPity();
+                    if (pityGuaranteed)
+                    {
+                        // Guaranteed Pity Prism: resets pity to 0%, 2-item bundle (1 main Prism + 1 bonus Rare)
+                        tracker.ResetPity();
+                    }
+                    else
+                    {
+                        // Natural Lucky Prism (Plan B): preserves accumulated pity gauge intact!
+                        tracker.RecordNaturalJackpotPreservingPity();
+                    }
                     outcome.PityAfter = tracker.PityGauge;
-                    ResolvePrismBundleReward(outcome, pool, targetEv, effectiveBet, tagMultipliers, rng);
+                    ResolvePrismBundleReward(outcome, pool, targetEv, effectiveBet, pityGuaranteed, tagMultipliers, rng);
                     outcome.Reels = new[] { ReelSymbolKind.Prism, ReelSymbolKind.Prism, ReelSymbolKind.Prism };
                     PopulateWinningReelDefNames(outcome);
                     outcome.TriggersNearMissTension = true;
@@ -438,14 +449,25 @@ namespace ScrapSlot.Core
         private static RewardDropItem RollSinglePrismDrop(
             DynamicRewardPool pool,
             float targetEv,
+            bool forceUniqueWeapon,
             Dictionary<ScrapTagCategory, float> tagMultipliers,
             Random rng)
         {
-            var source = pool.PrismJackpots.Count > 0 ? pool.PrismJackpots : pool.TacticalRares;
-            if (source.Count == 0)
-                return RollSingleSupplyDrop(pool, Math.Max(20f, targetEv * 3.5f), rng);
+            List<RewardDefCandidate> source;
+            if (forceUniqueWeapon && pool.UniqueWeapons.Count > 0)
+            {
+                // Lucky Natural Prism main drop: 100% guaranteed Unique Trait Weapon (CompUniqueWeapon, Legendary)
+                source = pool.UniqueWeapons;
+            }
+            else
+            {
+                source = pool.PrismJackpots.Count > 0 ? pool.PrismJackpots : pool.TacticalRares;
+            }
 
-            float targetEffectiveValue = targetEv * PrismTargetMultiplier * 1.55f;
+            if (source.Count == 0)
+                return RollSingleSupplyDrop(pool, Math.Max(20f, targetEv * 3.0f), rng);
+
+            float targetEffectiveValue = targetEv * PrismTargetMultiplier * 1.50f;
             var picked = PickWeightedCandidate(
                 source,
                 targetEffectiveValue,
@@ -471,18 +493,22 @@ namespace ScrapSlot.Core
         }
 
         /// <summary>
-        /// Prism Jackpot Plan A: 1 main top-tier Prism item (matches 3 reel icons) + 1~2 bonus rare/high-tier items
-        /// = 2~3 item bundle at 1x bet, scaled cleanly for 3x/5x bets.
+        /// Differentiated Prism Jackpot bundles:
+        /// - Guaranteed Pity Prism: 1 main Prism + 1 bonus Rare = 2-item bundle (resets pity).
+        /// - Natural Lucky Prism (Plan A): 1 main Prism/UniqueWeapon + 1 extra Prism/UniqueWeapon + 1~2 bonus Rares = 3~4 item bundle (preserves pity).
         /// </summary>
         private static void ResolvePrismBundleReward(
             SpinOutcome outcome,
             DynamicRewardPool pool,
             float targetEv,
             int betMultiplier,
+            bool wasPityTriggered,
             Dictionary<ScrapTagCategory, float> tagMultipliers,
             Random rng)
         {
-            var main = RollSinglePrismDrop(pool, targetEv, tagMultipliers, rng);
+            bool isLuckyNatural = !wasPityTriggered;
+            // Lucky Natural Prism guarantees a Legendary Unique Trait Weapon as the main drop (when Odyssey/unique weapons exist)
+            var main = RollSinglePrismDrop(pool, targetEv, forceUniqueWeapon: isLuckyNatural, tagMultipliers, rng);
             if (main == null)
                 return;
 
@@ -492,11 +518,31 @@ namespace ScrapSlot.Core
 
             float totalVal = main.EstimatedMarketValue;
 
-            // Base 1x bundle: +1~2 bonus rare/high-tier items (total 2~3 items)
-            int baseBonusCount = rng.Next(1, 3); // 1 or 2
-            for (int b = 0; b < baseBonusCount; b++)
+            if (isLuckyNatural)
             {
-                var bonus = RollSingleRareDrop(pool, targetEv, 0.90f, tagMultipliers, rng);
+                // Plan A: Natural Lucky Prism adds +1 extra top-tier Prism item AND +1~2 bonus Rares (total 3~4 items at 1x)
+                var secondPrism = RollSinglePrismDrop(pool, targetEv, forceUniqueWeapon: false, tagMultipliers, rng);
+                if (secondPrism != null)
+                {
+                    outcome.BonusDrops.Add(secondPrism);
+                    totalVal += secondPrism.EstimatedMarketValue;
+                }
+
+                int luckyBonusRares = rng.Next(1, 3); // 1 or 2
+                for (int b = 0; b < luckyBonusRares; b++)
+                {
+                    var bonus = RollSingleRareDrop(pool, targetEv, 0.85f, tagMultipliers, rng);
+                    if (bonus != null)
+                    {
+                        outcome.BonusDrops.Add(bonus);
+                        totalVal += bonus.EstimatedMarketValue;
+                    }
+                }
+            }
+            else
+            {
+                // Guaranteed Pity Prism: 1 main Prism + 1 bonus Rare = 2-item bundle
+                var bonus = RollSingleRareDrop(pool, targetEv, 0.85f, tagMultipliers, rng);
                 if (bonus != null)
                 {
                     outcome.BonusDrops.Add(bonus);
@@ -504,17 +550,17 @@ namespace ScrapSlot.Core
                 }
             }
 
-            // Bet multiplier extras (for 3x/5x non-pity Prism wins): linear bundle scaling without single-item price explosion
+            // Bet multiplier extras (for 3x/5x natural Lucky Prism wins)
             for (int m = 1; m < betMultiplier; m++)
             {
-                var extraPrism = RollSinglePrismDrop(pool, targetEv, tagMultipliers, rng);
+                var extraPrism = RollSinglePrismDrop(pool, targetEv, forceUniqueWeapon: false, tagMultipliers, rng);
                 if (extraPrism != null)
                 {
                     outcome.BonusDrops.Add(extraPrism);
                     totalVal += extraPrism.EstimatedMarketValue;
                 }
 
-                var extraRare = RollSingleRareDrop(pool, targetEv, 0.90f, tagMultipliers, rng);
+                var extraRare = RollSingleRareDrop(pool, targetEv, 0.85f, tagMultipliers, rng);
                 if (extraRare != null)
                 {
                     outcome.BonusDrops.Add(extraRare);

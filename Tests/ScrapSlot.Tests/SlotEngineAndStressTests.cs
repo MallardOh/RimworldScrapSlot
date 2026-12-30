@@ -38,8 +38,10 @@ namespace ScrapSlot.Tests
                 new RewardDefCandidate { DefName = "BionicArm", Label = "Bionic Arm", BaseMarketValue = 720f, HasQuality = false, IsBionicOrImplant = true, TagCategory = ScrapTagCategory.MechTech },
                 new RewardDefCandidate { DefName = "PsychicShockLance", Label = "Psychic Shock Lance", BaseMarketValue = 650f, HasQuality = false, IsSingleUseArtifact = true, TagCategory = ScrapTagCategory.MechTech },
 
-                // Prism Jackpots (vanilla + modded top tier)
+                // Prism Jackpots (vanilla + modded top tier + Odyssey unique trait weapons)
                 new RewardDefCandidate { DefName = "Gun_ChargeRifle", Label = "Charge Rifle", BaseMarketValue = 1200f, HasQuality = true, IsWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "Gun_ChargeRifle_Unique", Label = "Unique Charge Rifle", BaseMarketValue = 1450f, HasQuality = true, IsWeapon = true, IsUniqueWeapon = true, TagCategory = ScrapTagCategory.Weapon },
+                new RewardDefCandidate { DefName = "Gun_BeamRepeater_Unique", Label = "Unique Beam Repeater", BaseMarketValue = 1550f, HasQuality = true, IsWeapon = true, IsUniqueWeapon = true, TagCategory = ScrapTagCategory.Weapon },
                 new RewardDefCandidate { DefName = "Apparel_ArmorCataphract", Label = "Cataphract Armor", BaseMarketValue = 1650f, HasQuality = true, IsApparel = true, TagCategory = ScrapTagCategory.Apparel },
                 new RewardDefCandidate { DefName = "ArchotechEye", Label = "Archotech Eye", BaseMarketValue = 2800f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
                 new RewardDefCandidate { DefName = "MechSerumHealer", Label = "Healer Mech Serum", BaseMarketValue = 2400f, HasQuality = false, IsArchotechOrSerum = true, TagCategory = ScrapTagCategory.MechTech },
@@ -238,34 +240,56 @@ namespace ScrapSlot.Tests
         }
 
         /// <summary>
-        /// Verification (a): Prism Jackpot drops a 2-3 item bundle (1 main + 1-2 bonus rare/high-tier items)
-        /// and all 3 reel icons match the main dropped item's DefName.
+        /// Verification (a): Guaranteed Pity Prism drops a 2-item bundle and resets pity;
+        /// Natural Lucky Prism drops a 3-4 item bundle with a 100% guaranteed Legendary Unique Weapon main drop
+        /// and preserves the accumulated pity gauge intact.
         /// </summary>
         [Fact]
-        public void PrismJackpot_Drops2To3ItemBundle_AndMainItemMatchesAllThreeReelIcons()
+        public void PrismJackpot_DifferentiatesPityVsLuckyNatural_WithUniqueWeaponAndPityPreservation()
         {
             var pool = CreateSampleDynamicPool();
+            Assert.Equal(2, pool.UniqueWeapons.Count);
             var cfg = new ScrapSlotConfig();
             var rng = new Random(9001);
 
-            int seen2 = 0, seen3 = 0;
-            for (int i = 0; i < 60; i++)
+            // 1. Guaranteed Pity Prism: 2-item bundle (1 main + 1 bonus), resets pity to 0
+            for (int i = 0; i < 20; i++)
             {
-                var tracker = new SpinGaugeAndTagTracker { SpinCharge = 2f, PityGauge = 1.0f };
-                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng, betMultiplier: 1);
+                var pityTracker = new SpinGaugeAndTagTracker { SpinCharge = 2f, PityGauge = 1.0f };
+                var outcome = SlotSpinEngine.ResolveSingleSpin(pityTracker, pool, cfg, rng, betMultiplier: 1);
 
                 Assert.Equal(SlotRewardTier.PrismJackpot, outcome.Tier);
-                Assert.NotNull(outcome.RewardDef);
-                Assert.InRange(outcome.BonusDrops.Count, 1, 2);
-                Assert.InRange(outcome.TotalDropCount, 2, 3);
-                Assert.All(outcome.BonusDrops, b => Assert.NotNull(b.RewardDef));
+                Assert.True(outcome.WasPityTriggered);
+                Assert.False(outcome.IsNaturalLuckyPrism);
+                Assert.Equal(0f, pityTracker.PityGauge, 4);
+                Assert.Equal(2, outcome.TotalDropCount);
+                Assert.Single(outcome.BonusDrops);
                 Assert.All(outcome.ReelRewardDefNames, dn => Assert.Equal(outcome.RewardDef.DefName, dn));
-
-                if (outcome.TotalDropCount == 2) seen2++;
-                else if (outcome.TotalDropCount == 3) seen3++;
             }
 
-            Assert.True(seen2 > 10 && seen3 > 10, "Both 2-item and 3-item Prism bundles should occur naturally.");
+            // 2. Natural Lucky Prism: 3-4 item bundle, main drop is 100% UniqueWeapon + Legendary, preserves pity!
+            int luckySeen = 0, seen3 = 0, seen4 = 0;
+            for (int i = 0; i < 2500 && luckySeen < 40; i++)
+            {
+                var tracker = new SpinGaugeAndTagTracker { SpinCharge = 2f, PityGauge = 0.72f };
+                var outcome = SlotSpinEngine.ResolveSingleSpin(tracker, pool, cfg, rng, betMultiplier: 1);
+                if (outcome.Tier != SlotRewardTier.PrismJackpot) continue;
+
+                luckySeen++;
+                Assert.False(outcome.WasPityTriggered);
+                Assert.True(outcome.IsNaturalLuckyPrism);
+                Assert.Equal(0.72f, tracker.PityGauge, 4); // Pity preserved!
+                Assert.Equal(0.72f, outcome.PityAfter, 4);
+                Assert.True(outcome.RewardDef.IsUniqueWeapon, "Lucky Natural Prism main drop must be a Unique Trait Weapon when available.");
+                Assert.Equal(ScrapItemQuality.Legendary, outcome.ForcedQuality);
+                Assert.InRange(outcome.TotalDropCount, 3, 4);
+                Assert.All(outcome.ReelRewardDefNames, dn => Assert.Equal(outcome.RewardDef.DefName, dn));
+
+                if (outcome.TotalDropCount == 3) seen3++;
+                else if (outcome.TotalDropCount == 4) seen4++;
+            }
+
+            Assert.True(luckySeen >= 30 && seen3 > 5 && seen4 > 5);
         }
 
         /// <summary>

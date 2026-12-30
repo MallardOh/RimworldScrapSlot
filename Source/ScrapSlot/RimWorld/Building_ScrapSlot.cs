@@ -64,6 +64,7 @@ namespace ScrapSlot
         private float _winWaveStartRealtime = -100f;
         private float _winWaveDuration;
         private SimpleColor _winWaveColor = SimpleColor.White;
+        private bool _winWaveRainbow;
         private int _winWaveRings;
 
         public SpinGaugeAndTagTracker Tracker => _tracker;
@@ -83,8 +84,9 @@ namespace ScrapSlot
             _rareShakeTicksRemaining = Math.Max(_rareShakeTicksRemaining, durationTicks);
         }
 
-        public void TriggerWinWorldWave(SlotRewardTier tier)
+        public void TriggerWinWorldWave(SlotRewardTier tier, bool isLuckyNaturalPrism = false)
         {
+            _winWaveRainbow = false;
             switch (tier)
             {
                 case SlotRewardTier.PracticalSupply:
@@ -98,9 +100,19 @@ namespace ScrapSlot
                     _winWaveRings = 2;
                     break;
                 case SlotRewardTier.PrismJackpot:
-                    _winWaveColor = SimpleColor.Yellow;
-                    _winWaveDuration = 1.35f;
-                    _winWaveRings = 3;
+                    if (isLuckyNaturalPrism)
+                    {
+                        _winWaveColor = SimpleColor.Yellow;
+                        _winWaveRainbow = true;
+                        _winWaveDuration = 1.75f;
+                        _winWaveRings = 4;
+                    }
+                    else
+                    {
+                        _winWaveColor = SimpleColor.Yellow;
+                        _winWaveDuration = 1.25f;
+                        _winWaveRings = 2;
+                    }
                     break;
                 default:
                     return;
@@ -139,8 +151,11 @@ namespace ScrapSlot
 
                     float u = Mathf.Clamp01(localT / localDur);
                     float eased = 1f - (1f - u) * (1f - u);
-                    float radius = Mathf.Lerp(0.75f, 2.75f + i * 0.35f, eased);
-                    GenDraw.DrawCircleOutline(waveCenter, radius, _winWaveColor);
+                    float radius = Mathf.Lerp(0.75f, 2.75f + i * 0.38f, eased);
+                    SimpleColor ringColor = _winWaveRainbow
+                        ? (i % 3 == 0 ? SimpleColor.Yellow : (i % 3 == 1 ? SimpleColor.Magenta : SimpleColor.Cyan))
+                        : _winWaveColor;
+                    GenDraw.DrawCircleOutline(waveCenter, radius, ringColor);
                 }
             }
         }

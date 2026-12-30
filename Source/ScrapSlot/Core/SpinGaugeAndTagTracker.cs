@@ -90,6 +90,11 @@ namespace ScrapSlot.Core
             TotalJackpotsWon++;
         }
 
+        public void RecordNaturalJackpotPreservingPity()
+        {
+            TotalJackpotsWon++;
+        }
+
         /// <summary>
         /// Returns normalized ratios [0..1] for UI display.
         /// </summary>

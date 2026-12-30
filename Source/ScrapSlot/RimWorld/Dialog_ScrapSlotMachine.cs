@@ -62,11 +62,13 @@ namespace ScrapSlot
 
         // Tier-differentiated celebration state
         private SlotRewardTier _celebrationTier = SlotRewardTier.Miss;
+        private bool _celebrationIsLuckyNatural;
         private float _celebrationTimer;
         private float _celebrationDuration;
         private float _celebrationElapsed;
         private int _activeSparkCount;
         private string _bannerText = string.Empty;
+        private string _bonusDetailLine = string.Empty;
 
         private readonly ReelSymbolKind[] _displayedSymbols =
         {
@@ -80,7 +82,7 @@ namespace ScrapSlot
         private readonly Texture2D _iconScrap;
         private readonly Texture2D _iconPrism;
 
-        public override Vector2 InitialSize => new Vector2(620f, 495f);
+        public override Vector2 InitialSize => new Vector2(640f, 515f);
 
         public Dialog_ScrapSlotMachine(Building_ScrapSlot machine)
         {
@@ -226,8 +228,10 @@ namespace ScrapSlot
             _celebrationTimer = 0f;
             _celebrationDuration = 0f;
             _celebrationElapsed = 0f;
+            _celebrationIsLuckyNatural = false;
             _activeSparkCount = 0;
             _bannerText = string.Empty;
+            _bonusDetailLine = string.Empty;
             _isPityAnimating = false;
             _pityPopupTimer = 0f;
         }
@@ -272,8 +276,10 @@ namespace ScrapSlot
                 }
                 else if (finished.Tier == SlotRewardTier.PrismJackpot)
                 {
-                    _pityPopupText = "ScrapSlot_UI_PityReset".Translate().ToString();
-                    _pityPopupTimer = 1.9f;
+                    _pityPopupText = finished.IsNaturalLuckyPrism
+                        ? "ScrapSlot_UI_PityPreserved".Translate().ToString()
+                        : "ScrapSlot_UI_PityReset".Translate().ToString();
+                    _pityPopupTimer = 2.2f;
                 }
 
                 if (_machine?.Tracker != null)
@@ -343,12 +349,14 @@ namespace ScrapSlot
 
             _spawnedByOutcome.TryGetValue(outcome, out List<Thing> spawnedList);
             Thing mainSpawned = (spawnedList != null && spawnedList.Count > 0) ? spawnedList[0] : null;
-            ScrapSlotVfx.TriggerWorldFeedback(_machine, outcome, mainSpawned);
+            ScrapSlotVfx.TriggerWorldFeedback(_machine, outcome, spawnedList);
 
             _celebrationTier = outcome.Tier;
+            _celebrationIsLuckyNatural = outcome.IsNaturalLuckyPrism;
             _celebrationElapsed = 0f;
             _activeSparkCount = 0;
             _bannerText = string.Empty;
+            _bonusDetailLine = string.Empty;
 
             if (outcome.Tier == SlotRewardTier.Miss)
             {
@@ -369,17 +377,24 @@ namespace ScrapSlot
             {
                 SlotRewardTier.PracticalSupply => "ScrapSlot_UI_Tier_Supply".Translate().ToString(),
                 SlotRewardTier.TacticalRare => "ScrapSlot_UI_Tier_Rare".Translate().ToString(),
-                SlotRewardTier.PrismJackpot => "ScrapSlot_UI_Tier_Prism".Translate().ToString(),
+                SlotRewardTier.PrismJackpot => outcome.IsNaturalLuckyPrism
+                    ? "ScrapSlot_UI_Tier_LuckyPrism".Translate().ToString()
+                    : "ScrapSlot_UI_Tier_PityPrism".Translate().ToString(),
                 _ => string.Empty
             };
 
             string itemLabel = mainSpawned != null
-                ? mainSpawned.LabelCap
+                ? mainSpawned.LabelCap.ToString()
                 : (RimWorldDefPoolBuilder.ResolveThingDef(outcome.RewardDef?.DefName)?.LabelCap.ToString() ?? outcome.RewardDef?.Label ?? string.Empty);
 
-            int bonusCount = outcome.BonusDrops != null ? outcome.BonusDrops.Count : 0;
-            _statusLine = bonusCount > 0
-                ? "ScrapSlot_UI_WinLineBundle".Translate(tierText, itemLabel, bonusCount).ToString()
+            string bonusNames = ScrapSlotVfx.BuildBonusNamesText(outcome, spawnedList);
+            if (!string.IsNullOrEmpty(bonusNames))
+            {
+                _bonusDetailLine = "ScrapSlot_UI_BonusListLine".Translate(bonusNames).ToString();
+            }
+
+            _statusLine = !string.IsNullOrEmpty(bonusNames)
+                ? "ScrapSlot_UI_WinLineBundleNames".Translate(tierText, itemLabel, bonusNames).ToString()
                 : "ScrapSlot_UI_WinLine".Translate(tierText, itemLabel).ToString();
 
             if (outcome.Tier == SlotRewardTier.PracticalSupply)
@@ -391,17 +406,25 @@ namespace ScrapSlot
             {
                 _celebrationDuration = 1.65f;
                 _celebrationTimer = 1.65f;
-                _bannerText = _statusLine;
+                _bannerText = "ScrapSlot_UI_WinLine".Translate(tierText, itemLabel).ToString();
                 SpawnSparks(14, isPrism: false);
             }
             else if (outcome.Tier == SlotRewardTier.PrismJackpot)
             {
-                _celebrationDuration = 3.0f;
-                _celebrationTimer = 3.0f;
-                _bannerText = bonusCount > 0
-                    ? "ScrapSlot_UI_JackpotBigBannerBundle".Translate(itemLabel, bonusCount).ToString()
-                    : "ScrapSlot_UI_JackpotBigBanner".Translate(itemLabel).ToString();
-                SpawnSparks(MaxSparks, isPrism: true);
+                if (outcome.IsNaturalLuckyPrism)
+                {
+                    _celebrationDuration = 3.6f;
+                    _celebrationTimer = 3.6f;
+                    _bannerText = "ScrapSlot_UI_LuckyJackpotBigBanner".Translate(itemLabel).ToString();
+                    SpawnSparks(MaxSparks, isPrism: true);
+                }
+                else
+                {
+                    _celebrationDuration = 2.8f;
+                    _celebrationTimer = 2.8f;
+                    _bannerText = "ScrapSlot_UI_PityJackpotBigBanner".Translate(itemLabel).ToString();
+                    SpawnSparks(22, isPrism: true);
+                }
             }
         }
 
@@ -508,11 +531,19 @@ namespace ScrapSlot
 
             if (jackpotActive)
             {
-                float hue = (Time.realtimeSinceStartup * 1.4f) % 1f;
-                float pulse = 0.5f + 0.5f * Mathf.Sin(Time.realtimeSinceStartup * 16f);
-                Color rainbowGold = Color.Lerp(new Color(1f, 0.85f, 0.15f), Color.HSVToRGB(hue, 0.85f, 1f), pulse);
-                GUI.color = rainbowGold;
-                Widgets.DrawBox(reelFrame, 4);
+                if (_celebrationIsLuckyNatural)
+                {
+                    float hue = (Time.realtimeSinceStartup * 1.8f) % 1f;
+                    Color rainbow = Color.HSVToRGB(hue, 0.90f, 1f);
+                    GUI.color = rainbow;
+                    Widgets.DrawBox(reelFrame, 4);
+                }
+                else
+                {
+                    float pulse = 0.5f + 0.5f * Mathf.Sin(Time.realtimeSinceStartup * 12f);
+                    GUI.color = Color.Lerp(new Color(0.95f, 0.72f, 0.12f), new Color(1f, 0.94f, 0.45f), pulse);
+                    Widgets.DrawBox(reelFrame, 4);
+                }
                 GUI.color = Color.white;
             }
             else if (rareActive)
@@ -600,11 +631,19 @@ namespace ScrapSlot
                 float flashAlpha = 0.22f * (1f - _celebrationElapsed / 0.35f);
                 Widgets.DrawBoxSolid(reelFrame, new Color(0.25f, 0.95f, 0.92f, flashAlpha));
             }
-            else if (jackpotActive && _celebrationElapsed < 0.15f)
+            else if (jackpotActive)
             {
-                // 0.15s white-gold impact flash for maximum Prism contrast
-                float flashAlpha = 0.62f * (1f - _celebrationElapsed / 0.15f);
-                Widgets.DrawBoxSolid(reelFrame, new Color(1.0f, 0.96f, 0.78f, flashAlpha));
+                // Single white-gold flash for Pity Prism; double impact flash for Lucky Natural Prism!
+                if (_celebrationElapsed < 0.15f)
+                {
+                    float flashAlpha = 0.62f * (1f - _celebrationElapsed / 0.15f);
+                    Widgets.DrawBoxSolid(reelFrame, new Color(1.0f, 0.96f, 0.78f, flashAlpha));
+                }
+                else if (_celebrationIsLuckyNatural && _celebrationElapsed >= 0.24f && _celebrationElapsed < 0.38f)
+                {
+                    float flashAlpha = 0.52f * (1f - (_celebrationElapsed - 0.24f) / 0.14f);
+                    Widgets.DrawBoxSolid(reelFrame, new Color(1.0f, 0.92f, 1.0f, flashAlpha));
+                }
             }
 
             // Sparkle particles (14 for TacticalRare, 28 for PrismJackpot)
@@ -627,24 +666,34 @@ namespace ScrapSlot
             // Outcome Banner / Tag / Status Line
             if (jackpotActive && !string.IsNullOrEmpty(_bannerText))
             {
-                Rect bannerRect = new Rect(inRect.x, y, inRect.width, 36f);
-                float hue = (Time.realtimeSinceStartup * 1.2f) % 1f;
-                Color border = Color.Lerp(new Color(1f, 0.85f, 0.15f), Color.HSVToRGB(hue, 0.8f, 1f), 0.5f);
-                Widgets.DrawBoxSolid(bannerRect, new Color(0.22f, 0.17f, 0.05f, 0.96f));
+                Rect bannerRect = new Rect(inRect.x, y, inRect.width, 34f);
+                Color border;
+                Color bg;
+                if (_celebrationIsLuckyNatural)
+                {
+                    float hue = (Time.realtimeSinceStartup * 1.6f) % 1f;
+                    border = Color.HSVToRGB(hue, 0.85f, 1f);
+                    bg = new Color(0.24f, 0.12f, 0.28f, 0.96f);
+                }
+                else
+                {
+                    border = new Color(1f, 0.85f, 0.20f);
+                    bg = new Color(0.22f, 0.17f, 0.05f, 0.96f);
+                }
+                Widgets.DrawBoxSolid(bannerRect, bg);
                 GUI.color = border;
                 Widgets.DrawBox(bannerRect, 2);
                 Text.Font = GameFont.Medium;
                 Text.Anchor = TextAnchor.MiddleCenter;
-                GUI.color = new Color(1f, 0.95f, 0.55f);
+                GUI.color = _celebrationIsLuckyNatural ? new Color(1f, 0.96f, 0.72f) : new Color(1f, 0.92f, 0.50f);
                 Widgets.Label(bannerRect, _bannerText);
                 Text.Font = GameFont.Small;
                 GUI.color = Color.white;
                 Text.Anchor = TextAnchor.UpperLeft;
-                y += 40f;
+                y += 36f;
             }
             else if (rareActive && !string.IsNullOrEmpty(_bannerText))
             {
-                // Medium blue-purple tier banner for TacticalRare
                 Rect bannerRect = new Rect(inRect.x + 24f, y + 2f, inRect.width - 48f, 30f);
                 Widgets.DrawBoxSolid(bannerRect, new Color(0.14f, 0.12f, 0.28f, 0.95f));
                 GUI.color = new Color(0.55f, 0.48f, 1.0f);
@@ -655,12 +704,11 @@ namespace ScrapSlot
                 Widgets.Label(bannerRect, _bannerText);
                 GUI.color = Color.white;
                 Text.Anchor = TextAnchor.UpperLeft;
-                y += 36f;
+                y += 34f;
             }
             else if (supplyActive && !string.IsNullOrEmpty(_statusLine))
             {
-                // Crisp teal item-name tag pill for PracticalSupply
-                Rect tagRect = new Rect(inRect.x + 60f, y + 2f, inRect.width - 120f, 26f);
+                Rect tagRect = new Rect(inRect.x + 40f, y + 2f, inRect.width - 80f, 26f);
                 Widgets.DrawBoxSolid(tagRect, new Color(0.08f, 0.20f, 0.21f, 0.92f));
                 GUI.color = new Color(0.25f, 0.88f, 0.85f);
                 Widgets.DrawBox(tagRect, 1);
@@ -669,7 +717,7 @@ namespace ScrapSlot
                 Widgets.Label(tagRect, _statusLine);
                 GUI.color = Color.white;
                 Text.Anchor = TextAnchor.UpperLeft;
-                y += 32f;
+                y += 30f;
             }
             else
             {
@@ -691,7 +739,24 @@ namespace ScrapSlot
                     Text.Anchor = TextAnchor.UpperLeft;
                     GUI.color = Color.white;
                 }
-                y += 30f;
+                y += 28f;
+            }
+
+            // Explicit bonus item names line (shown whenever bonus items dropped)
+            if (!string.IsNullOrEmpty(_bonusDetailLine) && !_isAnimating)
+            {
+                Text.Font = GameFont.Tiny;
+                Text.Anchor = TextAnchor.MiddleCenter;
+                GUI.color = new Color(0.95f, 0.90f, 0.68f);
+                Widgets.Label(new Rect(inRect.x, y, inRect.width, 20f), _bonusDetailLine);
+                Text.Font = GameFont.Small;
+                Text.Anchor = TextAnchor.UpperLeft;
+                GUI.color = Color.white;
+                y += 22f;
+            }
+            else
+            {
+                y += 6f;
             }
 
             // Tag ratios info

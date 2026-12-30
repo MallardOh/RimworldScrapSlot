@@ -33,12 +33,13 @@ namespace ScrapSlot
                 _defLookup[def.defName] = def;
 
                 // RimWorld 1.7 debug/non-spawnable Def filtering:
-                // Uses generateAllowChance, isUnfinishedThing, destroyOnDrop, and thingSetMakerTags.
-                // Note: ThingDef.menuHidden is not present in RimWorld 1.7.5041 ref assemblies.
+                // Odyssey unique trait weapons (CompUniqueWeapon) intentionally set generateAllowChance=0,
+                // so allow them explicitly when they are not debug/unfinished/destroyOnDrop.
+                bool isUniqueWeapon = def.HasComp(typeof(CompUniqueWeapon));
                 bool hasDebugTag = def.thingSetMakerTags != null && def.thingSetMakerTags.Contains("Debug");
-                bool isNonSpawnable = def.generateAllowChance <= 0f || def.isUnfinishedThing || def.destroyOnDrop;
+                bool isNonSpawnable = (!isUniqueWeapon && def.generateAllowChance <= 0f) || def.isUnfinishedThing || def.destroyOnDrop;
                 bool isQuestOrDebug = hasDebugTag || isNonSpawnable ||
-                                      (def.tradeability == Tradeability.None && !def.isTechHediff && !def.IsWeapon && !def.IsApparel);
+                                      (!isUniqueWeapon && def.tradeability == Tradeability.None && !def.isTechHediff && !def.IsWeapon && !def.IsApparel);
                 bool isBuildingOrCorpse = def.building != null || def.IsCorpse || def.race != null || def.IsBlueprint || def.IsFrame;
 
                 bool isCompactSupply =
@@ -89,6 +90,7 @@ namespace ScrapSlot
                     IsApparel = def.IsApparel && !def.destroyOnDrop,
                     IsBionicOrImplant = isBionicOrImplant,
                     IsArchotechOrSerum = isArchotechOrSerum,
+                    IsUniqueWeapon = isUniqueWeapon,
                     IsSingleUseArtifact = isSingleUseArtifact,
                     IsQuestOnlyOrDebug = isQuestOrDebug,
                     IsUnstableOrBlacklisted = isRelicDef || def.IsCorpse || def.IsEgg,
